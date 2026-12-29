@@ -24,6 +24,7 @@
   --color-accent: #ff3b5c;       /* cor de destaque (personalizável) */
   --color-accent-ink: #0b0b0f;   /* texto sobre a cor de destaque */
   --color-accent-soft: rgba(255, 59, 92, 0.15);
+  --color-danger: #ff6b6b;       /* erro e aviso de nenhum resultado */
 
   --radius: 10px;
   --font-title: 'Chakra Petch', system-ui, sans-serif;
@@ -57,4 +58,5 @@
   --color-accent: #cf1b41;
   --color-accent-ink: #ffffff;
   --color-accent-soft: rgba(207, 27, 65, 0.12);
+  --color-danger: #c62828;
 }
