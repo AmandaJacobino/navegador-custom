@@ -60,6 +60,10 @@ function onDragEnd() {
   dragTab = null;
 }
 
+// Ícone do botão de fechar aba: markup fixo do app, não vem da página.
+const closeIcon = document.createElement('template');
+closeIcon.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
 function render() {
   // Remove abas antigas (mantém o botão de nova aba)
   tabbar.querySelectorAll('.tab').forEach((el) => el.remove());
@@ -84,7 +88,8 @@ function render() {
     const close = document.createElement('span');
     close.className = 'close';
     close.dataset.id = tab.id;
-    close.textContent = '✕';
+    close.append(closeIcon.content.cloneNode(true));
+    close.title = 'Fechar aba';
     el.append(close);
     el.addEventListener('click', (e) => {
       if (suppressNextClick) { suppressNextClick = false; return; }
@@ -114,8 +119,7 @@ function render() {
   btnForward.disabled = !currentState.canGoForward;
 
   const bookmarked = !!active?.bookmarked;
-  btnBookmark.textContent = bookmarked ? '★' : '☆';
-  btnBookmark.classList.toggle('active', bookmarked);
+  btnBookmark.setAttribute('aria-pressed', String(bookmarked));
 }
 
 window.browserAPI.onTabsUpdate((state) => {
