@@ -35,7 +35,7 @@ function edgeAt(x, y) {
 function highlightEdge(edge) {
   const style = document.documentElement.style;
   for (const side of ['n', 's', 'e', 'w']) {
-    style.setProperty(`--hl-${side}`, edge && edge.includes(side) ? 'var(--accent)' : 'transparent');
+    style.setProperty(`--hl-${side}`, edge && edge.includes(side) ? 'var(--color-accent)' : 'transparent');
   }
 }
 

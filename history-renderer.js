@@ -18,6 +18,10 @@ function matchesSearch(entry, query) {
   return (entry.title || '').toLowerCase().includes(q) || entry.url.toLowerCase().includes(q);
 }
 
+// Ícone do botão de excluir: markup fixo do app, não vem da página.
+const deleteIcon = document.createElement('template');
+deleteIcon.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
 function render() {
   const query = searchInput.value.trim();
   const items = entries.filter((entry) => matchesSearch(entry, query));
@@ -27,8 +31,9 @@ function render() {
     const li = document.createElement('li');
 
     // textContent (e não innerHTML): títulos vêm de páginas web arbitrárias.
-    const main = document.createElement('div');
-    main.className = 'entry-main';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'entry-open';
     const title = document.createElement('span');
     title.className = 'entry-title';
     title.textContent = entry.title || entry.url;
@@ -38,21 +43,20 @@ function render() {
     const time = document.createElement('span');
     time.className = 'entry-time';
     time.textContent = formatTime(entry.timestamp);
-    main.append(title, url, time);
+    open.append(title, url, time);
+    open.addEventListener('click', () => window.historyAPI.openUrl(entry.url));
 
-    const del = document.createElement('span');
+    const del = document.createElement('button');
+    del.type = 'button';
     del.className = 'entry-delete';
     del.title = 'Excluir';
-    del.textContent = '✕';
-
-    li.append(main, del);
-    li.addEventListener('click', (e) => {
-      if (e.target === del) {
-        window.historyAPI.deleteEntry(entry.id).then(() => load(currentRange));
-      } else {
-        window.historyAPI.openUrl(entry.url);
-      }
+    del.setAttribute('aria-label', `Excluir ${entry.title || entry.url}`);
+    del.append(deleteIcon.content.cloneNode(true));
+    del.addEventListener('click', () => {
+      window.historyAPI.deleteEntry(entry.id).then(() => load(currentRange));
     });
+
+    li.append(open, del);
     list.appendChild(li);
   });
 }
@@ -67,8 +71,7 @@ searchInput.addEventListener('input', render);
 
 buttons.forEach((btn) => {
   btn.addEventListener('click', () => {
-    buttons.forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
     load(btn.dataset.range);
   });
 });
