@@ -10,7 +10,6 @@ contextBridge.exposeInMainWorld('bookmarksAPI', {
   rename: (id, title) => ipcRenderer.invoke('bookmarks:rename', id, title),
   move: (id, parentId) => ipcRenderer.invoke('bookmarks:move', id, parentId),
   addFolder: (title, parentId) => ipcRenderer.invoke('bookmarks:addFolder', title, parentId),
-  toggleSpeedDial: (id) => ipcRenderer.invoke('bookmarks:toggleSpeedDial', id),
   onUpdate: (callback) => ipcRenderer.on('bookmarks:update', (_e, data) => callback(data)),
   onNewFolderShortcut: (callback) => ipcRenderer.on('bookmarks:new-folder-shortcut', callback),
 });

@@ -1,12 +1,10 @@
 const menuAddBookmark = document.getElementById('menu-add-bookmark');
 const menuRemoveBookmark = document.getElementById('menu-remove-bookmark');
-const menuToggleSpeedDial = document.getElementById('menu-toggle-speed-dial');
 const menuManageBookmarks = document.getElementById('menu-manage-bookmarks');
 
 window.bookmarkMenuAPI.onShow((state) => {
   menuAddBookmark.disabled = !!state?.bookmarked;
   menuRemoveBookmark.disabled = !state?.bookmarked;
-  menuToggleSpeedDial.setAttribute('aria-pressed', String(!!state?.speedDial));
   // Reinicia a animação mesmo com o documento reaproveitado entre aberturas.
   document.body.classList.remove('entering');
   void document.body.offsetWidth;
@@ -23,10 +21,6 @@ menuAddBookmark.addEventListener('click', async () => {
 });
 menuRemoveBookmark.addEventListener('click', async () => {
   await window.bookmarkMenuAPI.toggleBookmark();
-  window.bookmarkMenuAPI.close();
-});
-menuToggleSpeedDial.addEventListener('click', async () => {
-  await window.bookmarkMenuAPI.toggleSpeedDial();
   window.bookmarkMenuAPI.close();
 });
 menuManageBookmarks.addEventListener('click', () => {

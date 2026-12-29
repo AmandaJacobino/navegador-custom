@@ -5,19 +5,10 @@
 <title>Favoritos</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="menu-frame.css">
-<style>
-  .menu-check { display: grid; opacity: 0; color: var(--color-accent); }
-  button[aria-pressed="true"] .menu-check { opacity: 1; }
-</style>
 </head>
 <body>
   <button type="button" id="menu-add-bookmark">Adicionar aos favoritos</button>
   <button type="button" id="menu-remove-bookmark">Remover dos favoritos</button>
-  <hr class="menu-separator">
-  <button type="button" id="menu-toggle-speed-dial" aria-pressed="false">
-    <span>Adicionar à tela inicial</span>
-    <span class="menu-check" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span>
-  </button>
   <hr class="menu-separator">
   <button type="button" id="menu-manage-bookmarks">Gerenciar favoritos…</button>
   <script src="./bookmark-menu-renderer.js"></script>

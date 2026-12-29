@@ -4,6 +4,7 @@ const { openHistoryStore } = require('./history-store');
 const { createSettingsStore } = require('./settings-store');
 const { createThemeManager } = require('./theme-manager');
 const { createOverlayPanel } = require('./overlay-panel');
+const { migrateToFlatFolders, canMoveTo } = require('./bookmarks-model');
 const fs = require('fs');
 const os = require('os');
 
@@ -218,7 +219,7 @@ function openBookmarkMenu(anchorRect) {
   const view = ensureBookmarkMenuView();
   mainWindow.contentView.addChildView(view);
   bookmarkMenuOpen = true;
-  view.webContents.send('bookmark-menu:show', { bookmarked: isBookmarked(tab.url), speedDial: isSpeedDial(tab.url) });
+  view.webContents.send('bookmark-menu:show', { bookmarked: isBookmarked(tab.url) });
   const width = BOOKMARK_MENU_WIDTH;
   const contentBounds = mainWindow.getContentBounds();
   view.setBounds({ x: 0, y: 0, width, height: 10 });
@@ -298,54 +299,51 @@ function closeAppMenu() {
   mainWindow.webContents.send('app-menu:state', false);
 }
 
-// bookmarks é uma lista plana de itens em árvore: cada um é um favorito
-// { id, type: 'bookmark', title, url, speedDial, parentId, createdAt } ou
-// uma pasta { id, type: 'folder', title, parentId, createdAt }.
-// parentId null = nível raiz. A UI (bookmarks-renderer.js) monta a árvore
-// a partir dessa lista plana.
+// bookmarks é uma lista plana de itens: cada um é um favorito
+// { id, type: 'bookmark', title, url, parentId, createdAt } ou uma pasta
+// { id, type: 'folder', title, parentId, createdAt }. O modelo tem um nível só
+// (ver bookmarks-model.js): pastas ficam na raiz (parentId null) e um favorito
+// fica na raiz ou numa pasta.
 function loadBookmarks() {
+  let parsed;
   try {
-    const raw = fs.readFileSync(BOOKMARKS_FILE, 'utf-8');
-    const parsed = JSON.parse(raw);
-    // Migra o formato antigo (favorito plano sem type/parentId/speedDial).
-    bookmarks = parsed.map((b) => ({
-      type: 'bookmark',
-      parentId: null,
-      speedDial: false,
-      ...b,
-    }));
-    nextBookmarkId = bookmarks.reduce((max, b) => Math.max(max, b.id), 0) + 1;
-    healBrokenParentChains();
+    parsed = JSON.parse(fs.readFileSync(BOOKMARKS_FILE, 'utf-8'));
   } catch {
     bookmarks = [];
+    return;
   }
-}
-
-// Uma pasta cujo caminho de parentId nunca chega em null (raiz) está num
-// ciclo — duas pastas apontando uma pra outra como pai, por exemplo — e
-// fica invisível na árvore junto com tudo que estiver dentro dela. Isso
-// não deveria acontecer (moveItem recusa criar ciclos novos), mas se um
-// arquivo antigo já veio corrompido, resolve movendo essas pastas de
-// volta pra raiz em vez de deixá-las (e seu conteúdo) somem sem explicação.
-function healBrokenParentChains() {
-  const byId = new Map(bookmarks.map((b) => [b.id, b]));
-  let healed = false;
-  for (const item of bookmarks) {
-    if (item.type !== 'folder') continue;
-    const seen = new Set();
-    let current = item;
-    while (current.parentId != null) {
-      if (seen.has(current.id)) {
-        item.parentId = null;
-        healed = true;
-        break;
-      }
-      seen.add(current.id);
-      current = byId.get(current.parentId);
-      if (!current) { item.parentId = null; healed = true; break; }
+  // Completa o formato mais antigo (favorito sem type/parentId).
+  let list = parsed.map((b) => ({ type: 'bookmark', parentId: null, ...b }));
+  const migration = migrateToFlatFolders(list);
+  if (migration.changed) {
+    // O arquivo original é copiado antes de qualquer remoção; se a cópia
+    // falhar, nada é migrado nem gravado.
+    const backup = backupBookmarksFile();
+    if (backup) {
+      list = migration.items;
+      bookmarks = list;
+      saveBookmarks();
+      console.log(`Favoritos migrados para pastas de um nível (${migration.removed} item(ns) removido(s)); cópia em ${backup}`);
+    } else {
+      console.error('Não foi possível copiar bookmarks.json; a migração para pastas de um nível foi adiada.');
     }
   }
-  if (healed) saveBookmarks();
+  bookmarks = list;
+  nextBookmarkId = bookmarks.reduce((max, b) => Math.max(max, b.id), 0) + 1;
+}
+
+// Copia bookmarks.json para bookmarks.json.bak (ou, se já existe uma cópia,
+// para um nome com a hora, sem sobrescrever). Devolve o caminho ou null.
+function backupBookmarksFile() {
+  try {
+    let target = `${BOOKMARKS_FILE}.bak`;
+    if (fs.existsSync(target)) target = `${BOOKMARKS_FILE}.bak-${Date.now()}`;
+    fs.copyFileSync(BOOKMARKS_FILE, target, fs.constants.COPYFILE_EXCL);
+    return target;
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
 }
 
 function saveBookmarks() {
@@ -378,10 +376,6 @@ function isBookmarked(url) {
   return !!findBookmarkByUrl(url);
 }
 
-function isSpeedDial(url) {
-  return !!findBookmarkByUrl(url)?.speedDial;
-}
-
 function persistAndBroadcast() {
   saveBookmarks();
   sendBookmarksUpdate();
@@ -395,7 +389,6 @@ function addBookmark(tab, parentId = null) {
     type: 'bookmark',
     url: tab.url,
     title: tab.title,
-    speedDial: false,
     parentId,
     createdAt: Date.now(),
   });
@@ -408,22 +401,10 @@ function removeBookmarkByUrl(url) {
   removeItem(existing.id);
 }
 
-// Remove um item (favorito ou pasta). Ao remover uma pasta, remove também
-// toda a subárvore — evita deixar filhos "órfãos" apontando pra um
-// parentId inexistente.
+// Remove um item (favorito ou pasta). Ao remover uma pasta, remove também os
+// favoritos que estão dentro dela.
 function removeItem(id) {
-  const toRemove = new Set([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const b of bookmarks) {
-      if (b.parentId != null && toRemove.has(b.parentId) && !toRemove.has(b.id)) {
-        toRemove.add(b.id);
-        grew = true;
-      }
-    }
-  }
-  bookmarks = bookmarks.filter((b) => !toRemove.has(b.id));
+  bookmarks = bookmarks.filter((b) => b.id !== id && b.parentId !== id);
   persistAndBroadcast();
 }
 
@@ -434,56 +415,23 @@ function renameItem(id, title) {
   persistAndBroadcast();
 }
 
-// Move uma pasta pra dentro de si mesma ou de uma descendente dela criaria
-// um ciclo, que a árvore não consegue mais alcançar a partir da raiz (fica
-// invisível na UI, junto com tudo que tiver dentro). Favoritos não têm
-// filhos, então nunca podem causar ciclo.
-function wouldCreateCycle(id, parentId) {
-  let current = parentId;
-  while (current != null) {
-    if (current === id) return true;
-    current = bookmarks.find((b) => b.id === current)?.parentId ?? null;
-  }
-  return false;
-}
-
+// Só favoritos se movem, e só para a raiz ou para uma pasta (ver canMoveTo).
 function moveItem(id, parentId) {
-  const item = bookmarks.find((b) => b.id === id);
-  if (!item) return;
-  if (item.type === 'folder' && wouldCreateCycle(id, parentId)) return;
-  item.parentId = parentId;
+  if (!canMoveTo(bookmarks, id, parentId)) return;
+  bookmarks.find((b) => b.id === id).parentId = parentId;
   persistAndBroadcast();
 }
 
-function addFolder(title, parentId = null) {
+// Pastas ficam sempre na raiz.
+function addFolder(title) {
   if (!title?.trim()) return;
   bookmarks.push({
     id: nextBookmarkId++,
     type: 'folder',
     title: title.trim(),
-    parentId,
+    parentId: null,
     createdAt: Date.now(),
   });
-  persistAndBroadcast();
-}
-
-// Alterna a marcação de tela inicial (speed dial) da aba informada,
-// favoritando-a primeiro se ainda não estiver salva.
-function toggleSpeedDial(tab) {
-  if (!tab) return;
-  let entry = findBookmarkByUrl(tab.url);
-  if (!entry) {
-    entry = { id: nextBookmarkId++, type: 'bookmark', url: tab.url, title: tab.title, speedDial: false, parentId: null, createdAt: Date.now() };
-    bookmarks.push(entry);
-  }
-  entry.speedDial = !entry.speedDial;
-  persistAndBroadcast();
-}
-
-function toggleSpeedDialById(id) {
-  const item = bookmarks.find((b) => b.id === id && b.type === 'bookmark');
-  if (!item) return;
-  item.speedDial = !item.speedDial;
   persistAndBroadcast();
 }
 
@@ -873,10 +821,6 @@ ipcMain.handle('bookmarks:toggleCurrent', () => {
   if (isBookmarked(tab.url)) removeBookmarkByUrl(tab.url);
   else addBookmark(tab);
 });
-ipcMain.handle('bookmarks:toggleSpeedDialCurrent', () => {
-  const tab = getActiveTab();
-  if (tab) toggleSpeedDial(tab);
-});
 ipcMain.handle('bookmarks:openManage', () => openBookmarksManager());
 ipcMain.handle('panel:close', (_e, name) => PANELS[name]?.close());
 ipcMain.handle('panel:dragStart', (_e, name) => PANELS[name]?.startDrag());
@@ -961,8 +905,7 @@ ipcMain.handle('bookmarks:get', () => bookmarks);
 ipcMain.handle('bookmarks:remove', (_e, id) => removeItem(id));
 ipcMain.handle('bookmarks:rename', (_e, id, title) => renameItem(id, title));
 ipcMain.handle('bookmarks:move', (_e, id, parentId) => moveItem(id, parentId));
-ipcMain.handle('bookmarks:addFolder', (_e, title, parentId) => addFolder(title, parentId));
-ipcMain.handle('bookmarks:toggleSpeedDial', (_e, id) => toggleSpeedDialById(id));
+ipcMain.handle('bookmarks:addFolder', (_e, title) => addFolder(title));
 
 ipcMain.handle('print:get-default-path', () => {
   const safeName = (printTab?.title || 'pagina').replace(/[\\/:*?"<>|]/g, '_');
