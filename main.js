@@ -1,7 +1,8 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, screen, session, webContents } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, screen, session, webContents, nativeTheme } = require('electron');
 const path = require('path');
 const { openHistoryStore } = require('./history-store');
 const { createSettingsStore } = require('./settings-store');
+const { createThemeManager } = require('./theme-manager');
 const { createOverlayPanel } = require('./overlay-panel');
 const fs = require('fs');
 const os = require('os');
@@ -42,6 +43,7 @@ let previousTabId = null; // última aba ativa antes da atual, para Ctrl+Tab
 let nextTabId = 1;
 let historyStore = null; // histórico de navegação em SQLite, aberto em whenReady
 let settings = null; // preferências do usuário (settings.json), aberto em whenReady
+let themeManager = null; // tema (modo e cor de destaque) aplicado às páginas da interface
 let downloads = []; // { filename, path, url, state, startedAt }
 let bookmarks = []; // { id, url, title, createdAt }, persistido em BOOKMARKS_FILE
 let nextBookmarkId = 1;
@@ -1044,6 +1046,18 @@ app.whenReady().then(() => {
   // janela principal (index.html) e colidiria com o Ctrl+R de recarregar a aba.
   Menu.setApplicationMenu(null);
   settings = createSettingsStore(SETTINGS_FILE);
+  themeManager = createThemeManager({
+    settings,
+    nativeTheme,
+    getAllWebContents: () => webContents.getAllWebContents(),
+    appDir: __dirname,
+  });
+  // Toda página da interface (janela, painéis, menus, downloads, impressão) é
+  // tematizada assim que o DOM existe; o gerenciador ignora as abas.
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('dom-ready', () => themeManager.applyTo(wc));
+  });
+  nativeTheme.on('updated', () => themeManager.applyAll());
   loadBookmarks();
   historyStore = openHistoryStore(HISTORY_DB_FILE);
   try {
