@@ -8,6 +8,9 @@ const DARK_INK = '#0b0b0f';
 const LIGHT_INK = '#ffffff';
 // Propriedades que o gerenciador escreve em <html>; ficam todas aqui para
 // poder limpá-las juntas quando a cor de destaque volta ao padrão.
+// Fundo das janelas do SO enquanto a página ainda não carregou. Espelha
+// --color-bg de theme.css (o teste confere); sem isso a janela pisca branca.
+const WINDOW_BACKGROUND = { dark: '#0b0b0f', light: '#f3f3f7' };
 const ACCENT_PROPS = ['--color-accent', '--color-accent-ink', '--color-accent-soft'];
 
 // Aceita #rgb e #rrggbb (sem alfa) e devolve sempre #rrggbb minúsculo; null se inválido.
@@ -81,6 +84,10 @@ function createThemeManager({ settings, nativeTheme, getAllWebContents, appDir }
     return { mode: state.mode, accent: state.accent, theme: effectiveTheme() };
   }
 
+  function getWindowBackground() {
+    return WINDOW_BACKGROUND[effectiveTheme()];
+  }
+
   function isAppPage(wc) {
     return !wc.isDestroyed() && wc.getURL().startsWith(appPagePrefix);
   }
@@ -128,7 +135,7 @@ function createThemeManager({ settings, nativeTheme, getAllWebContents, appDir }
     applyAll();
   }
 
-  return { getState, setMode, setAccent, applyTo, applyAll };
+  return { getState, getWindowBackground, setMode, setAccent, applyTo, applyAll };
 }
 
-module.exports = { createThemeManager, normalizeAccent, accentVars, resolveTheme, sanitize };
+module.exports = { createThemeManager, normalizeAccent, accentVars, resolveTheme, sanitize, WINDOW_BACKGROUND };

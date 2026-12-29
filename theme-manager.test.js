@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { createThemeManager, normalizeAccent, accentVars, resolveTheme, sanitize } = require('./theme-manager.js');
+const { createThemeManager, normalizeAccent, accentVars, resolveTheme, sanitize, WINDOW_BACKGROUND } = require('./theme-manager.js');
+import fs from 'node:fs';
 
 const APP_DIR = '/opt/my app';
 const pageUrl = (name) => `${pathToFileURL(APP_DIR).href}/${name}`;
@@ -165,4 +166,18 @@ test('a failing page does not break the others or the call', async () => {
     console.error = original;
   }
   expect(good.scripts.length).toBe(1);
+});
+
+test('the window background follows the effective theme', () => {
+  const dark = setup({ saved: { mode: 'dark' }, systemDark: false }).manager;
+  const light = setup({ saved: { mode: 'light' }, systemDark: true }).manager;
+  expect(dark.getWindowBackground()).toBe(WINDOW_BACKGROUND.dark);
+  expect(light.getWindowBackground()).toBe(WINDOW_BACKGROUND.light);
+});
+
+test('WINDOW_BACKGROUND matches --color-bg in theme.css, so a window does not flash another color', () => {
+  const css = fs.readFileSync(new URL('./theme.css', import.meta.url), 'utf8');
+  const bgIn = (block) => new RegExp(`${block}\\s*\\{[^}]*--color-bg:\\s*(#[0-9a-f]{6})`, 'i').exec(css)?.[1].toLowerCase();
+  expect(bgIn(':root')).toBe(WINDOW_BACKGROUND.dark);
+  expect(bgIn(':root\\[data-theme="light"\\]')).toBe(WINDOW_BACKGROUND.light);
 });
