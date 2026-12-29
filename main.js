@@ -76,6 +76,7 @@ function openPrintDialog(tab) {
     width: 420,
     height: 320,
     title: 'Imprimir',
+    backgroundColor: themeManager.getWindowBackground(),
     resizable: false,
     webPreferences: {
       preload: PRINT_PRELOAD,
@@ -127,6 +128,7 @@ function openDownloadsWindow() {
     width: 480,
     height: 600,
     title: 'Downloads',
+    backgroundColor: themeManager.getWindowBackground(),
     webPreferences: {
       preload: DOWNLOADS_PRELOAD,
       contextIsolation: true,
@@ -777,6 +779,7 @@ function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    backgroundColor: themeManager.getWindowBackground(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
