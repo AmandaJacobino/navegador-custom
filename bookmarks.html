@@ -6,193 +6,260 @@
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="panel-frame.css">
 <style>
-  h2 {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-    margin: 22px 20px 10px 20px;
+  /* O painel ocupa a view inteira; cada coluna rola por conta própria. */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  #panel-header { margin-bottom: 4px; }
+  #layout { flex: 1; min-height: 0; display: flex; }
+  body.has-bulk-bar #layout { padding-bottom: 52px; }
+
+  .group-title {
+    margin: 10px 0 8px 0;
+    padding: 0 12px;
+    color: var(--color-muted);
+    font: 600 11.5px/1.2 var(--font-title);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
-  #new-folder-row {
-    padding: 0 20px 8px 20px;
+  /* Coluna das pastas */
+  #folders {
+    flex: none;
+    width: 192px;
+    padding: 0 0 12px 16px;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
-  #new-folder-btn {
+  #folder-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .folder-item {
+    position: relative;
+    border-radius: calc(var(--radius) - 2px);
+    transition: background-color 120ms ease-out;
+  }
+  .folder-item:hover, .folder-item:focus-within { background: var(--color-surface-2); }
+  .folder-item.drag-over { background: var(--color-accent-soft); outline: 1px dashed var(--color-accent); }
+  .folder-select {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
     background: none;
-    border: 1px dashed var(--border);
-    border-radius: 6px;
-    color: var(--muted);
-    padding: 6px 12px;
-    font-size: 12px;
-    font-family: inherit;
+    border: none;
+    border-radius: inherit;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: 13px;
+    text-align: start;
     cursor: pointer;
   }
-  #new-folder-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-  .new-folder-form {
-    padding: 6px 20px;
+  .folder-select .icon { flex-shrink: 0; }
+  .folder-select .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-select .count { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; transition: opacity 120ms ease-out; }
+  .folder-item:hover .folder-select, .folder-item:focus-within .folder-select { color: var(--color-ink); }
+  /* A pasta aberta tem fundo, peso e uma barra: não depende só da cor. */
+  .folder-select[aria-current="true"] {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--color-accent);
+  }
+  @media (forced-colors: active) {
+    .folder-select[aria-current="true"] { outline: 2px solid Highlight; }
+  }
+  .folder-actions {
+    position: absolute;
+    inset-inline-end: 4px;
+    top: 50%;
+    translate: 0 -50%;
     display: flex;
-    gap: 8px;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
   }
+  .folder-item:hover .folder-actions, .folder-item:focus-within .folder-actions { opacity: 1; }
+  .folder-item:hover .count, .folder-item:focus-within .count { opacity: 0; }
+
+  #new-folder-btn {
+    width: 100%;
+    margin-top: 8px;
+    height: 34px;
+    background: none;
+    border: 1px dashed var(--color-line);
+    border-radius: calc(var(--radius) - 2px);
+    color: var(--color-muted);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: border-color 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out;
+  }
+  #new-folder-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
+  #new-folder-btn:active { background: var(--color-accent-soft); }
+  .new-folder-form { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* Campos de texto (renomear no lugar, nova pasta): o contorno some, mas o
+     foco continua visível pela borda e pelo halo na cor de destaque. */
   .inline-edit,
-  .new-folder-form input {
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--accent);
-    border-radius: 6px;
-    padding: 5px 8px;
-    font-size: 12px;
+  .new-folder-form input,
+  #search {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+    border-radius: calc(var(--radius) - 2px);
+    padding: 6px 10px;
+    font-size: 13px;
     font-family: inherit;
-    flex: 1;
+    min-width: 0;
+    outline: none;
+    user-select: text;
+    transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
   }
-  .new-folder-form .confirm-btn {
-    /* Sobrescreve #tree .row button (que esconde botões até o hover da
-       linha) — este botão pode ser inserido dentro da árvore, ao criar
-       uma subpasta, mas precisa ficar sempre visível. */
-    opacity: 1 !important;
-    background: var(--accent);
+  .inline-edit, .new-folder-form input { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); }
+  .inline-edit { flex: 1; }
+  #search::placeholder { color: var(--color-muted); }
+  #search:focus { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); }
+  .new-folder-form .confirm-btn,
+  #bulk-bar .folder-picker-trigger {
+    background: var(--color-accent);
     color: var(--color-accent-ink);
     border: none;
-    border-radius: 6px;
-    padding: 5px 14px;
+    border-radius: calc(var(--radius) - 4px);
+    padding: 6px 14px;
     font-size: 12px;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
+    transition: background-color 120ms ease-out;
   }
+  .new-folder-form .confirm-btn:hover, #bulk-bar .folder-picker-trigger:hover { background: color-mix(in srgb, var(--color-accent) 85%, white); }
+  .new-folder-form .confirm-btn:active, #bulk-bar .folder-picker-trigger:active { background: color-mix(in srgb, var(--color-accent) 85%, black); }
+  .new-folder-form .confirm-btn:disabled { opacity: 0.5; cursor: default; }
 
-  /* Árvore: linhas planas com hover, como o gerenciador de favoritos do
-     Chrome — sem cards com sombra, indentação vira uma guia sutil. */
-  #tree {
+  /* Coluna dos favoritos */
+  #content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #search-wrap { padding: 0 16px 12px 16px; }
+  #search { width: 100%; padding: 8px 12px; }
+  #list {
+    flex: 1;
+    min-height: 0;
     list-style: none;
     margin: 0;
-    padding: 0 12px 20px 12px;
+    padding: 0 8px 12px 8px;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
-  #tree ul {
-    list-style: none;
-    /* Sem margem própria: só o li (abaixo) define espaçamento vertical.
-       Antes, a margem daqui somava com a margem do li e deixava o espaço
-       depois de uma pasta aberta maior que entre as outras linhas. */
-    margin: 0;
-    padding-left: 20px;
-    border-left: 1px solid var(--border);
-  }
-  /* Espaço entre itens da árvore — sem isso, pastas fechadas (sem filhos
-     visíveis abrindo espaço entre elas) ficam grudadas umas nas outras.
-     Uma única regra de margem, em qualquer profundidade, pra manter o
-     espaçamento uniforme entre todas as linhas. */
-  #tree li { border-radius: 6px; margin-bottom: 3px; }
-  #tree li:last-child { margin-bottom: 0; }
   .row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
-    border-radius: 6px;
+    gap: 6px;
+    border-radius: var(--radius);
+    transition: background-color 120ms ease-out;
   }
-  .row:hover { background: var(--surface-hover); }
-  .row.drag-over { background: var(--accent-soft); outline: 1px dashed var(--accent); }
-  .bookmark-row.dragging { opacity: 0.4; }
-
-  /* Destaque de fundo pra diferenciar pastas dos favoritos soltos na
-     árvore — .row:hover/.row.drag-over têm mais especificidade (classe +
-     pseudo-classe) que esta única classe, então continuam vencendo em
-     hover/drag sem precisar duplicar regra. Cada nível de profundidade
-     recebe um tom um pouco mais claro que o anterior (--depth setado via
-     JS em bookmarks-renderer.js), pra dar noção visual de aninhamento sem
-     precisar de mais indentação. Limitado a 6 níveis pra não estourar pra
-     um cinza claro demais em árvores bem fundas. color-mix() tem suporte
-     desde o Chrome 111, então funciona no Chromium do Electron 31. */
-  .folder-row {
-    background: color-mix(in srgb, var(--surface) 100%, white calc(min(var(--depth, 0), 6) * 4%));
-    cursor: pointer;
-  }
-
-  .bookmark-dot {
+  .row:hover, .row:focus-within { background: var(--color-surface-2); }
+  .row.dragging { opacity: 0.4; }
+  .tile {
     flex-shrink: 0;
-    color: var(--muted);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--color-line);
+    border-radius: calc(var(--radius) - 3px);
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+    font-size: 12px;
+    font-weight: 600;
   }
-  .folder-toggle {
-    flex-shrink: 0;
+  .row:hover .tile { background: var(--color-line); }
+  .entry-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    /* Reserva o lugar da lixeira, que fica sempre à direita. */
+    padding: 8px 40px 8px 6px;
     background: none;
     border: none;
-    color: var(--muted);
+    border-radius: var(--radius);
+    color: var(--color-ink);
+    font: inherit;
+    text-align: start;
     cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 4px;
+  }
+  .entry-open:active { background: var(--color-line); }
+  .entry-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .entry-title { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-url { color: var(--color-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* As ações ficam por cima do fim da linha, sem tirar largura do título: no
+     hover ou no foco o fundo da linha se estende atrás delas. */
+  .row-actions {
+    position: absolute;
+    inset-inline-end: 6px;
+    top: 50%;
+    translate: 0 -50%;
     display: flex;
     align-items: center;
-    /* Ao contrário dos outros botões de ação (★ ✕ +), o toggle de
-       recolher/expandir precisa ficar sempre visível — é a única forma de
-       reabrir uma pasta recolhida, não um extra que aparece no hover. */
-    opacity: 1 !important;
+    gap: 2px;
+    border-radius: var(--radius);
   }
-  .folder-toggle:hover { background: var(--surface-hover); color: var(--ink); }
-  .folder-toggle .chevron-icon {
-    display: inline-block;
-    /* Mesma duração/curva da animação de altura em bookmarks-renderer.js
-       (Web Animations API), pra girar e abrir em sincronia. */
-    transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  .row:hover .row-actions, .row:focus-within .row-actions {
+    background: var(--color-surface-2);
+    box-shadow: -14px 0 10px var(--color-surface-2);
   }
-  .folder-toggle[aria-expanded="true"] .chevron-icon { transform: rotate(90deg); }
-  @media (prefers-reduced-motion: reduce) {
-    .folder-toggle .chevron-icon { transition: none; }
-  }
-  .folder-title {
-    flex: 1;
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .folder-count {
-    color: var(--muted);
-    font-size: 11px;
+
+  /* Botões de ação: ícones que aparecem no hover ou no foco do teclado; só a
+     lixeira do favorito fica sempre visível, como no desenho aprovado. */
+  .act {
     flex-shrink: 0;
-  }
-
-  .bookmark-row { flex-direction: column; align-items: stretch; gap: 2px; cursor: grab; }
-  .bookmark-row .row-main { display: flex; align-items: center; gap: 8px; }
-  .entry-title {
-    flex: 1;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: calc(var(--radius) - 4px);
+    color: var(--color-muted);
     cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    opacity: 0;
+    transition: background-color 120ms ease-out, color 120ms ease-out, opacity 120ms ease-out;
   }
-  .entry-url {
-    color: var(--muted);
-    font-size: 11px;
-    padding-left: 20px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-  }
+  .act .icon { width: 16px; height: 16px; }
+  .row:hover .act, .row:focus-within .act, .act:focus-visible, .row .delete-btn { opacity: 1; }
+  /* Enquanto invisíveis, os botões não podem interceptar o mouse (clicar ou
+     arrastar pela linha); só passam a receber cliques quando aparecem. */
+  .row-actions .act:not(.delete-btn) { pointer-events: none; }
+  .row:hover .row-actions .act, .row:focus-within .row-actions .act { pointer-events: auto; }
+  .folder-actions { pointer-events: none; }
+  .folder-item:hover .folder-actions, .folder-item:focus-within .folder-actions { pointer-events: auto; }
+  .act:hover { background: var(--color-line); color: var(--color-ink); }
+  .act:active { background: var(--color-surface); }
+  .act.delete-btn:hover, .act.delete-folder:hover { color: var(--color-danger); }
 
-  /* Dropdown "mover pra pasta": Popover API em vez de <select> nativo —
-     appearance: base-select (Chrome 135+) não existe no Chromium do
-     Electron 31, mas a Popover API básica já existe desde o Chrome 116,
-     então dá pra construir um dropdown com cara própria e animação. */
+  :where(button, .inline-edit):focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  .folder-select:focus-visible, .entry-open:focus-visible { outline-offset: -2px; }
+
+  #empty { padding: 24px 20px; color: var(--color-muted); text-align: center; }
+
+  /* Dropdown "mover pra pasta": Popover API em vez de <select> nativo, que não
+     combinava com o resto. appearance: base-select só existe a partir do
+     Chrome 135; a Popover API básica já existe desde o 116. */
   .folder-picker { display: contents; }
-  .folder-picker-trigger {
-    display: flex !important;
-    align-items: center;
+  .folder-picker-trigger.act {
+    width: auto;
     gap: 4px;
-    font-size: 11px !important;
+    padding: 0 8px;
+    grid-auto-flow: column;
+    font-size: 11px;
+    font-family: inherit;
   }
-  .folder-picker-trigger .current {
-    max-width: 80px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .folder-picker-trigger .chevron { font-size: 9px; opacity: 0.7; }
-  /* !important porque #tree .row button (mais abaixo) tem um ID na
-     especificidade e ganharia de qualquer seletor só-com-classe daqui. */
-  #tree .row:hover .folder-picker-trigger,
-  .folder-picker-trigger:focus-visible,
-  .folder-picker-trigger:has(+ [popover]:popover-open) { opacity: 1 !important; }
-
+  .folder-picker-trigger.compact { width: 28px; padding: 0; }
+  .folder-picker-trigger .current { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-picker-trigger .icon { width: 12px; height: 12px; }
+  .folder-picker-trigger:has(+ [popover]:popover-open) { opacity: 1; }
   .folder-picker-panel {
     position: fixed;
     margin: 0;
@@ -200,97 +267,48 @@
     min-width: 150px;
     max-height: 240px;
     overflow-y: auto;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius);
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
     opacity: 0;
     transform: translateY(-4px) scale(0.97);
     transition: opacity 130ms ease, transform 130ms ease, display 130ms allow-discrete, overlay 130ms allow-discrete;
   }
-  .folder-picker-panel:popover-open {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  .folder-picker-panel:popover-open { opacity: 1; transform: translateY(0) scale(1); }
   @starting-style {
-    .folder-picker-panel:popover-open {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.97);
-    }
+    .folder-picker-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(0.97); }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .folder-picker-panel { transition: none; }
-  }
-  /* !important em tudo que #tree .row button também define: o painel do
-     popover continua sendo descendente do DOM de .row (só é promovido
-     visualmente pro top layer), então aquela regra — que tem um ID —
-     ganharia da especificidade daqui sem isso. */
+  @media (prefers-reduced-motion: reduce) { .folder-picker-panel { transition: none; } }
   .folder-picker-panel .folder-option {
-    display: block !important;
-    width: 100% !important;
-    text-align: left !important;
-    opacity: 1 !important;
-    background: none !important;
-    border: none !important;
-    color: var(--ink) !important;
-    font-size: 12px !important;
-    font-family: inherit !important;
-    padding: 6px 8px !important;
-    border-radius: 6px !important;
-    cursor: pointer !important;
-  }
-  .folder-picker-panel .folder-option:hover,
-  .folder-picker-panel .folder-option:focus-visible {
-    background: var(--accent-soft) !important;
-    color: var(--accent) !important;
-  }
-
-  /* Botões de ação (★ ✕ +) só aparecem no hover da linha — mas isso vale
-     só pras linhas da árvore. O botão "Criar" do formulário de nova pasta
-     usa a mesma classe .row de layout e precisa ficar sempre visível. */
-  #tree .row button {
+    display: block;
+    width: 100%;
+    text-align: start;
     background: none;
     border: none;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 13px;
-    line-height: 1;
-    padding: 2px 4px;
-    border-radius: 4px;
-    flex-shrink: 0;
-    opacity: 0;
+    color: var(--color-ink);
+    font-size: 12px;
     font-family: inherit;
+    padding: 6px 8px;
+    border-radius: calc(var(--radius) - 4px);
+    cursor: pointer;
   }
-  #tree .row:hover button,
-  #tree .row button:focus-visible { opacity: 1; }
-  #tree .row button:hover, #tree .row button:focus-visible { background: var(--surface); color: var(--ink); }
-  #tree .row button.active { opacity: 1; color: var(--accent); }
+  .folder-picker-panel .folder-option:hover,
+  .folder-picker-panel .folder-option:focus-visible { background: var(--color-accent-soft); outline: none; }
 
-  :where(button, .entry-title, .folder-title, .entry-url):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-
-  #empty {
-    padding: 20px;
-    color: var(--muted);
-  }
-
-  /* Checkbox de seleção em massa, em cada linha da árvore. appearance:none
-     + ::before troca a forma nativa (quadrado) por um círculo no estilo
-     do resto da página, mantendo o <input type="checkbox"> de verdade por
-     baixo (foco, teclado, :checked, leitor de tela). Some quando a linha
-     não está em hover/foco — igual aos outros botões de ação (★ ✕ +) —
-     mas continua visível enquanto marcado, senão a seleção fica invisível
-     assim que o mouse sai da linha. */
+  /* Caixa de seleção em massa de cada linha. appearance:none + ::before troca o
+     quadrado nativo por um círculo, mantendo o <input type="checkbox"> de
+     verdade por baixo (foco, teclado, :checked, leitor de tela). Some quando a
+     linha não está em hover/foco, mas fica visível enquanto marcada. */
   .select-checkbox {
     flex-shrink: 0;
     appearance: none;
-    margin: 0;
+    margin: 0 0 0 8px;
     width: 15px;
     height: 15px;
     border-radius: 50%;
-    border: 1.5px solid var(--muted);
+    border: 1.5px solid var(--color-muted);
     background: transparent;
     display: grid;
     place-content: center;
@@ -303,32 +321,15 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--color-accent);
     transform: scale(0);
     transition: transform 120ms ease;
   }
-  .select-checkbox:checked {
-    border-color: var(--accent);
-  }
-  .select-checkbox:checked::before {
-    transform: scale(1);
-  }
-  #tree .row:hover .select-checkbox,
-  .select-checkbox:focus-visible,
-  .select-checkbox:checked {
-    opacity: 1;
-  }
-  .select-checkbox:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .select-checkbox, .select-checkbox::before { transition: none; }
-  }
-
-  /* Espaço reservado embaixo pra barra de ações em massa não cobrir a
-     última linha da árvore — só quando ela está de fato visível. */
-  body.has-bulk-bar { padding-bottom: 52px; }
+  .select-checkbox:checked { border-color: var(--color-accent); }
+  .select-checkbox:checked::before { transform: scale(1); }
+  .row:hover .select-checkbox, .select-checkbox:focus-visible, .select-checkbox:checked { opacity: 1; }
+  .select-checkbox:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .select-checkbox, .select-checkbox::before { transition: none; } }
 
   #bulk-bar {
     position: fixed;
@@ -339,122 +340,100 @@
     align-items: center;
     gap: 10px;
     padding: 10px 16px;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
-    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-line);
     transform: translateY(100%);
-    transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    /* Escondida, a barra fica fora da tela mas sem sombra (que vazaria pela
+       borda de baixo do painel) e sem receber foco do teclado. */
+    visibility: hidden;
+    transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms, visibility 0s 200ms;
   }
-  #bulk-bar.visible { transform: translateY(0); }
-  #bulk-bar .bulk-count { flex: 1; font-size: 12px; color: var(--muted); }
+  #bulk-bar.visible { transform: translateY(0); visibility: visible; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35); transition-delay: 0s; }
+  #bulk-bar .bulk-count { flex: 1; font-size: 12px; color: var(--color-muted); }
   #bulk-bar .bulk-cancel {
     background: none;
     border: none;
-    color: var(--muted);
+    color: var(--color-muted);
     cursor: pointer;
     font-size: 12px;
     font-family: inherit;
     padding: 6px 10px;
-    border-radius: 6px;
+    border-radius: calc(var(--radius) - 4px);
+    transition: background-color 120ms ease-out, color 120ms ease-out;
   }
-  #bulk-bar .bulk-cancel:hover { color: var(--ink); background: var(--surface-hover); }
-
-  /* Mesmo tratamento do botão "Criar" do formulário de nova pasta (único
-     botão sólido/preenchido que já existe no app) — não do "Cancelar" ao
-     lado, que é texto puro sem contorno. O chevron ▾ some aqui: um
-     indicador de dropdown dentro de um botão preenchido é uma combinação
-     que não existe em nenhum outro lugar da interface, e foi isso (não a
-     altura ou o arredondamento, que já batiam) que ficava destoando. */
-  #bulk-bar .folder-picker-trigger {
-    appearance: none;
-    background: var(--accent);
-    color: var(--color-accent-ink);
-    border: none;
-    box-shadow: none;
-    font-size: 12px !important;
-    font-weight: 600;
-    padding: 5px 14px;
-    border-radius: 6px;
-    transition: background-color 150ms ease;
-  }
-  #bulk-bar .folder-picker-trigger:hover { background: #9376ff; }
+  #bulk-bar .bulk-cancel:hover { color: var(--color-ink); background: var(--color-surface-2); }
+  #bulk-bar .bulk-cancel:active { background: var(--color-line); }
+  /* O botão "Mover para" usa o estilo sólido do "Criar"; o indicador de
+     dropdown some, que dentro de um botão preenchido seria uma combinação que
+     não existe em nenhum outro lugar. */
+  #bulk-bar .folder-picker-trigger { opacity: 1; width: auto; height: auto; padding: 6px 14px; }
   #bulk-bar .folder-picker-trigger .current { max-width: none; }
-  #bulk-bar .folder-picker-trigger .chevron { display: none; }
-  @media (prefers-reduced-motion: reduce) {
-    #bulk-bar .folder-picker-trigger { transition: none; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #bulk-bar { transition: none; }
-  }
+  #bulk-bar .folder-picker-trigger .icon { display: none; }
+  @media (prefers-reduced-motion: reduce) { #bulk-bar { transition: none; } }
 
-  /* Confirmação antes de excluir uma pasta com conteúdo dentro — <dialog>
-     nativo em vez de overlay customizado: trapa foco e fecha com Esc de
-     graça. Sem closedby="any" (light-dismiss no clique fora): só existe a
-     partir do Chrome 134, e o Electron 31 empacota o Chromium 126. Uma
-     ação destrutiva não precisar de light-dismiss não é perda nenhuma. */
+  /* Confirmação antes de excluir uma pasta: <dialog> nativo, que prende o foco e
+     fecha com Esc. Sem closedby="any" (clique fora fecha): só a partir do
+     Chrome 134, e o Electron 31 empacota o Chromium 126. */
   #confirm-delete-dialog {
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius);
     padding: 20px;
     width: 300px;
     box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
   }
-  #confirm-delete-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.5);
-  }
+  #confirm-delete-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   #confirm-delete-dialog h2 {
     margin: 0 0 14px 0;
-    font-size: 14px;
+    font: 600 14px/1.2 var(--font-title);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     text-align: center;
   }
-  #confirm-delete-dialog p {
-    margin: 0 0 2px 0;
-    font-size: 12px;
-    color: var(--muted);
-    line-height: 1.5;
-    text-align: center;
-  }
-  #confirm-delete-dialog .confirm-delete-warning {
-    margin-bottom: 18px;
-  }
-  #confirm-delete-dialog .dialog-actions {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-  }
+  #confirm-delete-dialog p { margin: 0 0 2px 0; font-size: 12px; color: var(--color-muted); line-height: 1.5; text-align: center; }
+  #confirm-delete-dialog .confirm-delete-warning { margin-bottom: 18px; }
+  #confirm-delete-dialog .dialog-actions { display: flex; justify-content: center; gap: 8px; }
   #confirm-delete-dialog button {
     font-family: inherit;
     font-size: 12px;
     padding: 6px 14px;
-    border-radius: 6px;
+    border-radius: calc(var(--radius) - 4px);
     border: none;
     cursor: pointer;
     transition: background-color 150ms ease, color 150ms ease, transform 100ms ease;
   }
   #confirm-delete-dialog button:active { transform: scale(0.96); }
-  #confirm-delete-dialog button[value="cancel"] { background: none; color: var(--muted); }
-  #confirm-delete-dialog button[value="cancel"]:hover { color: var(--ink); }
-  #confirm-delete-dialog button[value="confirm"] { background: #e5484d; color: #fff; font-weight: 600; }
-  #confirm-delete-dialog button[value="confirm"]:hover { background: #ff5b60; }
-  @media (prefers-reduced-motion: reduce) {
-    #confirm-delete-dialog button { transition: none; }
-  }
+  #confirm-delete-dialog button[value="cancel"] { background: none; color: var(--color-muted); }
+  #confirm-delete-dialog button[value="cancel"]:hover { color: var(--color-ink); background: var(--color-surface-2); }
+  #confirm-delete-dialog button[value="confirm"] { background: var(--color-danger); color: var(--color-accent-ink); font-weight: 600; }
+  #confirm-delete-dialog button[value="confirm"]:hover { background: color-mix(in srgb, var(--color-danger) 85%, white); }
+  @media (prefers-reduced-motion: reduce) { #confirm-delete-dialog button { transition: none; } }
 </style>
 </head>
 <body>
   <div id="panel-header">
     <h1>Favoritos</h1>
-    <button type="button" id="panel-close" title="Fechar (Ctrl+W)">✕</button>
+    <button type="button" id="panel-close" title="Fechar (Ctrl+W)" aria-label="Fechar painel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
 
-  <h2>Pastas</h2>
-  <div id="new-folder-row">
-    <button id="new-folder-btn">+ Nova pasta</button>
+  <div id="layout">
+    <nav id="folders" aria-labelledby="folders-title">
+      <h2 class="group-title" id="folders-title">Pastas</h2>
+      <ul id="folder-list"></ul>
+      <div id="new-folder-slot">
+        <button type="button" id="new-folder-btn">+ Nova pasta</button>
+      </div>
+    </nav>
+
+    <section id="content" aria-label="Favoritos">
+      <div id="search-wrap">
+        <input type="search" id="search" placeholder="Buscar nos favoritos" aria-label="Buscar nos favoritos" autocomplete="off">
+      </div>
+      <ul id="list"></ul>
+      <div id="empty" hidden></div>
+    </section>
   </div>
-  <ul id="tree"></ul>
-  <div id="empty" hidden>Nenhum favorito salvo ainda.</div>
 
   <div id="bulk-bar">
     <span class="bulk-count"></span>
