@@ -1,4 +1,4 @@
-const { BrowserView, screen } = require('electron');
+const { WebContentsView, screen } = require('electron');
 
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 200;
@@ -9,8 +9,8 @@ function clamp(value, lo, hi) {
   return Math.min(Math.max(value, lo), Math.max(lo, hi));
 }
 
-// Painel flutuante preso à janela principal: uma BrowserView de overlay
-// empilhada sobre a página ativa. A BrowserView não é uma janela do SO, então
+// Painel flutuante preso à janela principal: uma WebContentsView de overlay
+// empilhada sobre a página ativa. A WebContentsView não é uma janela do SO, então
 // arrastar e redimensionar são feitos aqui: o processo principal consulta a
 // posição do cursor na tela periodicamente, o que funciona mesmo quando o
 // cursor sai da área da própria view.
@@ -23,7 +23,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
 
   function ensureView() {
     if (view) return view;
-    view = new BrowserView({
+    view = new WebContentsView({
       webPreferences: {
         preload,
         contextIsolation: true,
@@ -68,10 +68,10 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     if (!win) return;
     const v = ensureView();
     if (!open) {
-      win.addBrowserView(v);
+      win.contentView.addChildView(v);
       open = true;
       layout();
-      // Removing a BrowserView doesn't make its document hidden, so panels
+      // Removing a view doesn't make its document hidden, so panels
       // that poll learn about open/close from this event instead.
       v.webContents.send('panel:visibility', true);
     }
@@ -83,7 +83,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     if (!open || !win) return;
     stopInteraction();
     open = false;
-    win.removeBrowserView(view);
+    win.contentView.removeChildView(view);
     view.webContents.send('panel:visibility', false);
   }
 
@@ -162,20 +162,12 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     }
   }
 
-  // setBrowserView remove todas as views da janela; o painel precisa voltar
-  // por cima da página recém-ativada.
-  function reattach() {
-    const win = getWindow();
-    if (open && win) win.addBrowserView(view);
-  }
-
   return {
     open: openPanel,
     close,
     isOpen: () => open,
     getView: () => view,
     layout,
-    reattach,
     startDrag,
     startResize,
     stopInteraction,

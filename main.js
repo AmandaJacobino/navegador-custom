@@ -1,4 +1,4 @@
-const { app, BrowserWindow, BrowserView, ipcMain, Menu, shell, dialog, screen, session, webContents } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, screen, session, webContents } = require('electron');
 const path = require('path');
 const { openHistoryStore } = require('./history-store');
 const { createOverlayPanel } = require('./overlay-panel');
@@ -25,12 +25,12 @@ const TAB_DISCARD_CHECK_MS = Math.min(60 * 1000, TAB_DISCARD_AFTER_MS / 2);
 let tabDiscardTimer = null;
 
 // Altura da barra de UI (abas + endereço) em pixels.
-// As páginas web (BrowserView) começam abaixo dessa altura.
+// As páginas web (WebContentsView) começam abaixo dessa altura.
 const UI_HEIGHT = 84;
 
 let mainWindow;
 let downloadsWindow = null; // janela independente de downloads (Ctrl+D)
-let bookmarkMenuView = null; // BrowserView de overlay do dropdown da estrela
+let bookmarkMenuView = null; // WebContentsView de overlay do dropdown da estrela
 let bookmarkMenuOpen = false;
 let printWindow = null;     // janela independente de impressão (Ctrl+P)
 let printTab = null;        // aba alvo da janela de impressão aberta
@@ -43,8 +43,8 @@ let downloads = []; // { filename, path, url, state, startedAt }
 let bookmarks = []; // { id, url, title, createdAt }, persistido em BOOKMARKS_FILE
 let nextBookmarkId = 1;
 // Espaço extra reservado no topo quando um painel (busca/downloads) está
-// aberto. O BrowserView fica acima do DOM da janela, então "abrir" um
-// painel HTML não basta: é preciso empurrar o BrowserView pra baixo.
+// aberto. A WebContentsView fica acima do DOM da janela, então "abrir" um
+// painel HTML não basta: é preciso empurrar a view da página pra baixo.
 let overlayReserved = 0;
 
 function getActiveTab() {
@@ -175,14 +175,14 @@ const PANELS = { bookmarks: bookmarksPanel, history: historyPanel, memory: memor
 
 const BOOKMARK_MENU_WIDTH = 220;
 
-// Dropdown da estrela como uma segunda BrowserView, empilhada por cima da
-// BrowserView da página ativa. A página é uma camada nativa própria que
+// Dropdown da estrela como uma segunda WebContentsView, empilhada por cima da
+// view da página ativa. A página é uma camada nativa própria que
 // sempre desenha por cima do HTML da janela principal — nenhum popover em
-// index.html conseguiria aparecer acima dela. Empilhar outra BrowserView é
+// index.html conseguiria aparecer acima dela. Empilhar outra view é
 // a única forma de sobrepor sem empurrar/esconder o conteúdo da página.
 function ensureBookmarkMenuView() {
   if (bookmarkMenuView) return bookmarkMenuView;
-  bookmarkMenuView = new BrowserView({
+  bookmarkMenuView = new WebContentsView({
     webPreferences: {
       preload: BOOKMARK_MENU_PRELOAD,
       contextIsolation: true,
@@ -209,7 +209,7 @@ function openBookmarkMenu(anchorRect) {
   const tab = getActiveTab();
   if (!tab || !mainWindow) return;
   const view = ensureBookmarkMenuView();
-  mainWindow.addBrowserView(view);
+  mainWindow.contentView.addChildView(view);
   bookmarkMenuOpen = true;
   view.webContents.send('bookmark-menu:show', { bookmarked: isBookmarked(tab.url), speedDial: isSpeedDial(tab.url) });
   const width = BOOKMARK_MENU_WIDTH;
@@ -231,7 +231,7 @@ function closeBookmarkMenu() {
   if (!bookmarkMenuOpen || !mainWindow) return;
   bookmarkMenuOpen = false;
   bookmarkMenuClosedAt = Date.now();
-  mainWindow.removeBrowserView(bookmarkMenuView);
+  mainWindow.contentView.removeChildView(bookmarkMenuView);
 }
 
 // Menu do navegador (botão hambúrguer): mesmo esquema de overlay do dropdown
@@ -243,7 +243,7 @@ let appMenuClosedAt = 0;
 
 function ensureAppMenuView() {
   if (appMenuView) return appMenuView;
-  appMenuView = new BrowserView({
+  appMenuView = new WebContentsView({
     webPreferences: {
       preload: APP_MENU_PRELOAD,
       contextIsolation: true,
@@ -266,7 +266,7 @@ function openAppMenu(anchorRect) {
   if (!mainWindow) return;
   closeBookmarkMenu();
   const view = ensureAppMenuView();
-  mainWindow.addBrowserView(view);
+  mainWindow.contentView.addChildView(view);
   appMenuOpen = true;
   mainWindow.webContents.send('app-menu:state', true);
   view.webContents.send('app-menu:show');
@@ -287,7 +287,7 @@ function closeAppMenu() {
   if (!appMenuOpen || !mainWindow) return;
   appMenuOpen = false;
   appMenuClosedAt = Date.now();
-  mainWindow.removeBrowserView(appMenuView);
+  mainWindow.contentView.removeChildView(appMenuView);
   mainWindow.webContents.send('app-menu:state', false);
 }
 
@@ -480,6 +480,24 @@ function toggleSpeedDialById(id) {
   persistAndBroadcast();
 }
 
+// View da aba atualmente presa à janela. Entra no índice 0 da pilha de views
+// filhas, então painéis e menus (adicionados depois) ficam sempre por cima
+// dela, sem precisar recolocá-los a cada troca de aba.
+let attachedTabView = null;
+
+function showTabView(view) {
+  if (attachedTabView === view) return;
+  if (attachedTabView) mainWindow.contentView.removeChildView(attachedTabView);
+  mainWindow.contentView.addChildView(view, 0);
+  attachedTabView = view;
+}
+
+function hideTabView(view) {
+  if (attachedTabView !== view) return;
+  mainWindow.contentView.removeChildView(view);
+  attachedTabView = null;
+}
+
 function layoutActiveView() {
   const tab = getActiveTab();
   if (!tab) return;
@@ -528,7 +546,7 @@ function createTab(url = 'https://duckduckgo.com') {
 }
 
 function loadTabView(tab) {
-  const view = new BrowserView({
+  const view = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
@@ -578,7 +596,8 @@ function loadTabView(tab) {
 // e activateTab recarrega a página quando ela voltar a ser usada.
 function discardTab(tab) {
   if (!tab.view) return;
-  tab.view.webContents.destroy();
+  hideTabView(tab.view);
+  tab.view.webContents.close();
   tab.view = null;
 }
 
@@ -632,17 +651,11 @@ function activateTab(id) {
   activeTabId = id;
   tab.hiddenAt = null;
   if (!tab.view) loadTabView(tab);
-  closeBookmarkMenu(); // setBrowserView abaixo remove todas as views, inclusive a do dropdown
+  closeBookmarkMenu(); // o dropdown pertence à aba anterior
   closeAppMenu();
-  mainWindow.setBrowserView(tab.view);
-  // setBrowserView troca TODAS as views da janela — se o gerenciador de
-  // favoritos estiver aberto, precisa voltar por cima da nova aba, senão
-  // trocar de aba com ele aberto o fecharia sem querer.
-  bookmarksPanel.reattach();
-  historyPanel.reattach();
-  memoryPanel.reattach();
+  showTabView(tab.view);
   layoutActiveView();
-  // Trocar o BrowserView não move o foco de teclado sozinho — sem isso, os
+  // Trocar a view não move o foco de teclado sozinho — sem isso, os
   // atalhos só voltam a funcionar depois de um clique manual na aba.
   tab.view.webContents.focus();
   sendTabsUpdate();
@@ -655,8 +668,8 @@ function closeTab(id) {
   // A janela de impressão imprime esta aba; sem ela, "Salvar" falharia em silêncio.
   if (tab === printTab) printWindow?.close();
   if (tab.view) {
-    mainWindow.removeBrowserView(tab.view);
-    tab.view.webContents.destroy();
+    hideTabView(tab.view);
+    tab.view.webContents.close();
   }
 
   if (activeTabId === id) {
@@ -686,7 +699,7 @@ function filterHistory(range) {
 }
 
 // Atalhos de teclado (issue #6). Registrado tanto no webContents da janela
-// principal quanto no de cada BrowserView, já que o BrowserView tem seu
+// principal quanto no de cada view, já que cada view tem seu
 // próprio webContents e não recebe eventos de teclado da janela.
 function handleShortcut(input) {
   if (input.type !== 'keyDown') return false;
@@ -699,7 +712,7 @@ function handleShortcut(input) {
   if (ctrl && key === 'w') { if (activeTabId != null) closeTab(activeTabId); return true; }
   if (ctrl && key === 'tab') { if (shift) switchTab(-1); else goToLastTab(); return true; }
   if (ctrl && key === 'l') {
-    // Sem isso, o BrowserView da aba continua com o foco de teclado do SO
+    // Sem isso, a view da aba continua com o foco de teclado do SO
     // e a digitação não chega no input, mesmo após o focus() no DOM.
     mainWindow.webContents.focus();
     mainWindow.webContents.send('ui:focus-address');
