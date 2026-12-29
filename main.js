@@ -1,6 +1,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, screen, session, webContents } = require('electron');
 const path = require('path');
 const { openHistoryStore } = require('./history-store');
+const { createSettingsStore } = require('./settings-store');
 const { createOverlayPanel } = require('./overlay-panel');
 const fs = require('fs');
 const os = require('os');
@@ -13,6 +14,7 @@ const BOOKMARK_MENU_PRELOAD = path.join(__dirname, 'bookmark-menu-preload.js');
 const APP_MENU_PRELOAD = path.join(__dirname, 'app-menu-preload.js');
 const MEMORY_PRELOAD = path.join(__dirname, 'memory-preload.js');
 const BOOKMARKS_FILE = path.join(app.getPath('userData'), 'bookmarks.json');
+const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const HISTORY_DB_FILE = path.join(app.getPath('userData'), 'history.sqlite');
 const LEGACY_HISTORY_FILE = path.join(app.getPath('userData'), 'history.json');
 // Entradas mais antigas que isso são apagadas na inicialização e a cada dia.
@@ -39,6 +41,7 @@ let activeTabId = null;
 let previousTabId = null; // última aba ativa antes da atual, para Ctrl+Tab
 let nextTabId = 1;
 let historyStore = null; // histórico de navegação em SQLite, aberto em whenReady
+let settings = null; // preferências do usuário (settings.json), aberto em whenReady
 let downloads = []; // { filename, path, url, state, startedAt }
 let bookmarks = []; // { id, url, title, createdAt }, persistido em BOOKMARKS_FILE
 let nextBookmarkId = 1;
@@ -1040,6 +1043,7 @@ app.whenReady().then(() => {
   // Sem isso, o menu padrão do Electron reserva Ctrl+R para recarregar a
   // janela principal (index.html) e colidiria com o Ctrl+R de recarregar a aba.
   Menu.setApplicationMenu(null);
+  settings = createSettingsStore(SETTINGS_FILE);
   loadBookmarks();
   historyStore = openHistoryStore(HISTORY_DB_FILE);
   try {
