@@ -289,7 +289,6 @@ function renderBookmarkRow(entry) {
         <input type="checkbox" class="select-checkbox" aria-label="Selecionar ${escapeHtml(entry.title || entry.url)}" />
         <span class="bookmark-dot">●</span>
         <span class="entry-title" title="Renomear">${escapeHtml(entry.title || entry.url)}</span>
-        <button class="speeddial-toggle ${entry.speedDial ? 'active' : ''}" title="Tela inicial">★</button>
         <span class="move-slot"></span>
         <button class="delete-btn" title="Remover">✕</button>
       </div>
@@ -320,9 +319,6 @@ function renderBookmarkRow(entry) {
   li.querySelector('.entry-url').addEventListener('click', () => {
     if (suppressNextClick) { suppressNextClick = false; return; }
     window.bookmarksAPI.openUrl(entry.url);
-  });
-  li.querySelector('.speeddial-toggle').addEventListener('click', () => {
-    window.bookmarksAPI.toggleSpeedDial(entry.id).then(load);
   });
   li.querySelector('.delete-btn').addEventListener('click', () => {
     window.bookmarksAPI.remove(entry.id).then(load);
@@ -433,7 +429,6 @@ function renderFolderNode(folder, depth = 0) {
   const isCollapsed = collapsedFolders.has(folder.id);
   li.innerHTML = `
     <div class="row folder-row" data-drop-folder-id="${folder.id}">
-      <input type="checkbox" class="select-checkbox" aria-label="Selecionar pasta ${escapeHtml(folder.title)}" />
       <button
         type="button"
         class="folder-toggle"
@@ -443,15 +438,12 @@ function renderFolderNode(folder, depth = 0) {
       ><span class="chevron-icon" aria-hidden="true">▸</span></button>
       <span class="folder-title" title="Renomear">${escapeHtml(folder.title)}</span>
       <span class="folder-count">${count}</span>
-      <span class="move-slot"></span>
-      <button class="add-sub-btn" title="Nova subpasta">+</button>
       <button class="delete-btn" title="Remover pasta">✕</button>
     </div>
   `;
   const row = li.querySelector('.row');
   row.style.setProperty('--depth', String(depth));
   const toggleBtn = li.querySelector('.folder-toggle');
-  li.querySelector('.move-slot').replaceWith(renderFolderPicker(folder, folderAndDescendantIds(folder.id)));
 
   const childList = document.createElement('ul');
   childList.id = childrenId;
@@ -459,15 +451,11 @@ function renderFolderNode(folder, depth = 0) {
   li.appendChild(childList);
   setFolderCollapsed(childList, toggleBtn, isCollapsed, { animate: false });
 
-  const checkbox = li.querySelector('.select-checkbox');
-  checkbox.checked = selectedIds.has(folder.id);
-  checkbox.addEventListener('change', () => toggleSelected(folder.id, checkbox.checked));
-
   // Clicar em qualquer ponto vazio da linha (não só no botão ▸) recolhe ou
-  // reabre a pasta — só os controles com ação própria (selecionar,
-  // renomear, mover, nova subpasta, remover) ficam de fora.
+  // reabre a pasta — só os controles com ação própria (renomear, remover)
+  // ficam de fora.
   row.addEventListener('click', (e) => {
-    if (e.target.closest('.select-checkbox, .folder-title, .folder-picker, .add-sub-btn, .delete-btn')) return;
+    if (e.target.closest('.folder-title, .delete-btn')) return;
     const willCollapse = !collapsedFolders.has(folder.id);
     if (willCollapse) collapsedFolders.add(folder.id);
     else collapsedFolders.delete(folder.id);
@@ -476,7 +464,6 @@ function renderFolderNode(folder, depth = 0) {
   li.querySelector('.folder-title').addEventListener('click', (e) => {
     editInline(e.target, folder.title, (title) => window.bookmarksAPI.rename(folder.id, title).then(load));
   });
-  li.querySelector('.add-sub-btn').addEventListener('click', () => showNewFolderForm(row, folder.id));
   li.querySelector('.delete-btn').addEventListener('click', () => {
     confirmFolderDeletion(folder).then((confirmed) => {
       if (!confirmed) return;
