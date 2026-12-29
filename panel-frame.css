@@ -16,13 +16,16 @@ html {
   --scrollbar-thumb: var(--color-surface-2);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
-  border: 1px solid var(--color-line);
+  /* Contorno com um toque da cor de destaque e um brilho suave por dentro: a
+     sombra de fora seria cortada pelos limites da view, então o halo do desenho
+     aprovado vira esse brilho interno. */
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, var(--color-line));
   box-shadow:
     inset 0 2px 0 var(--hl-n),
     inset 0 -2px 0 var(--hl-s),
     inset -2px 0 0 var(--hl-e),
     inset 2px 0 0 var(--hl-w),
-    0 16px 40px rgba(0, 0, 0, 0.55);
+    inset 0 0 32px -14px var(--color-accent-soft);
 }
 html:hover { --scrollbar-thumb: var(--color-line); }
 body {
@@ -55,10 +58,23 @@ body {
   cursor: move;
 }
 #panel-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font: 600 17px/1.2 var(--font-title);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   margin: 0;
+}
+/* Barra de destaque ao lado do título. */
+#panel-header h1::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  background: var(--color-accent);
+  box-shadow: 0 0 10px var(--color-accent);
 }
 #panel-close {
   display: grid;

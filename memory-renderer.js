@@ -1,26 +1,9 @@
 const REFRESH_MS = 2000;
 const TWEEN_MS = 400;
-const CATEGORY_COLORS = {
-  tabs: 'var(--cat-tabs)',
-  interface: 'var(--cat-interface)',
-  gpu: 'var(--cat-gpu)',
-  main: 'var(--cat-main)',
-  services: 'var(--cat-services)',
-};
+// Amostras guardadas por gráfico (30 x 2 s = 1 minuto). O histórico vive só
+// enquanto a página existe: fechar o painel não o descarta, mas ele não é salvo.
+const MAX_SAMPLES = 30;
 
-const ramGauge = document.getElementById('ram-gauge');
-const gaugeArc = document.getElementById('gauge-arc');
-const gaugeNeedle = document.getElementById('gauge-needle');
-const ramValue = document.getElementById('ram-value');
-const ramNote = document.getElementById('ram-note');
-const cpuMeter = document.getElementById('cpu-meter');
-const cpuValue = document.getElementById('cpu-value');
-const cpuNote = document.getElementById('cpu-note');
-const stack = document.getElementById('stack');
-const legend = document.getElementById('legend');
-const tooltip = document.getElementById('stack-tooltip');
-const tipLabel = document.getElementById('tip-label');
-const tipValue = document.getElementById('tip-value');
 const tabList = document.getElementById('tab-list');
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -32,12 +15,6 @@ const formatPercent = (percent) => `${decimal(percent)}%`;
 function formatMemory(kb) {
   const mb = kb / 1024;
   return mb >= 1024 ? `${decimal(mb / 1024)} GB` : `${decimal(mb)} MB`;
-}
-
-function statusOf(percent, warningAt, criticalAt) {
-  if (percent >= criticalAt) return 'critical';
-  if (percent >= warningAt) return 'warning';
-  return 'good';
 }
 
 // Anima o número exibido do valor anterior até o novo; com movimento reduzido
@@ -60,85 +37,77 @@ function tweenText(el, to, format) {
   el._frame = requestAnimationFrame(step);
 }
 
-function renderGauge({ totalKB, systemTotalKB }) {
-  const percent = systemTotalKB ? Math.min(100, (totalKB / systemTotalKB) * 100) : 0;
-  ramGauge.dataset.status = statusOf(percent, 50, 75);
-  gaugeArc.style.strokeDashoffset = String(100 - percent);
-  gaugeNeedle.style.rotate = `${percent * 1.8 - 90}deg`;
-  tweenText(ramValue, totalKB, formatMemory);
-  ramNote.textContent = `${Math.round(percent)}% da RAM · ${formatMemory(systemTotalKB)}`;
-  ramGauge.setAttribute('aria-valuenow', percent.toFixed(1));
-  ramGauge.setAttribute('aria-valuetext', `${formatMemory(totalKB)}, ${Math.round(percent)}% da RAM do sistema`);
+// Valor máximo "redondo" (2, 4, 8 ou 10 x 10^n) que cobre o pico com folga.
+// Com ele a grade cai em quartos exatos (25/50/75/100%) e a linha não fica
+// achatada no rodapé quando o consumo é pequeno perto do total do sistema.
+function niceMax(peak, floor) {
+  const m = Math.max(peak * 1.1, floor);
+  const p = 10 ** Math.floor(Math.log10(m));
+  return [2, 4, 8, 10].map((k) => k * p).find((v) => m <= v);
 }
 
-function renderCpu({ cpuTotalPercent, cpuCores }) {
-  cpuMeter.value = cpuTotalPercent;
-  tweenText(cpuValue, cpuTotalPercent, formatPercent);
-  cpuNote.textContent = `${cpuCores} ${cpuCores === 1 ? 'núcleo' : 'núcleos'}`;
-}
+const plain = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
-function swatch(key) {
-  const el = document.createElement('span');
-  el.className = 'swatch';
-  el.style.setProperty('--seg-color', CATEGORY_COLORS[key]);
-  return el;
-}
+// Memória em MB; passa a GB quando a escala ultrapassa 1000 MB.
+const memoryScale = (peakKB) => {
+  const peakMB = peakKB / 1024;
+  const useGB = Math.max(peakMB * 1.1, 80) > 1000;
+  const unit = useGB ? 'GB' : 'MB';
+  const div = useGB ? 1024 * 1024 : 1024;
+  return { unit, div, max: niceMax(peakKB / div, useGB ? 1 : 80), format: (v) => `${plain(v)} ${unit}` };
+};
+const cpuScale = (peak) => ({ unit: '%', div: 1, max: niceMax(peak, 8), format: (v) => `${plain(v)}%` });
 
-// Segmentos e itens da legenda são criados uma vez por categoria: a cor fica
-// presa à categoria e a largura pode transicionar entre atualizações.
-const segments = new Map();
-const legendItems = new Map();
-
-function segmentFor(category) {
-  let seg = segments.get(category.key);
-  if (seg) return seg;
-  seg = document.createElement('div');
-  seg.className = 'segment';
-  seg.style.setProperty('--seg-color', CATEGORY_COLORS[category.key]);
-  seg.addEventListener('mouseenter', () => { tooltip.hidden = false; });
-  seg.addEventListener('mousemove', (e) => {
-    tipLabel.textContent = seg.dataset.label;
-    tipValue.textContent = seg.dataset.value;
-    const x = Math.min(e.clientX + 12, window.innerWidth - tooltip.offsetWidth - 8);
-    tooltip.style.left = `${Math.max(8, x)}px`;
-    tooltip.style.top = `${e.clientY + 14}px`;
+function makeChart(prefix, scaleOf, formatCurrent) {
+  const plot = document.getElementById(`${prefix}-plot`);
+  const valueEl = document.getElementById(`${prefix}-value`);
+  const area = plot.querySelector('.area');
+  const line = plot.querySelector('.line');
+  const labels = [0.25, 0.5, 0.75, 1].map((q) => {
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    grid.style.top = `${(1 - q) * 100}%`;
+    const label = document.createElement('span');
+    grid.append(label);
+    plot.append(grid);
+    return { q, label };
   });
-  seg.addEventListener('mouseleave', () => { tooltip.hidden = true; });
-  stack.append(seg);
-  segments.set(category.key, seg);
-  return seg;
+  const samples = [];
+  const baseLabel = plot.getAttribute('aria-label');
+
+  return {
+    push(raw, title) {
+      samples.push(raw);
+      if (samples.length > MAX_SAMPLES) samples.shift();
+      const peak = Math.max(...samples);
+      const scale = scaleOf(peak);
+      // A linha ocupa a largura toda desde as primeiras amostras e, depois de
+      // MAX_SAMPLES, passa a andar para a esquerda.
+      const step = 100 / (Math.max(samples.length, 2) - 1);
+      const pts = samples.map((v, i) => {
+        const x = i * step;
+        const y = 100 - Math.min(1, v / scale.div / scale.max) * 100;
+        return `${x.toFixed(2)},${y.toFixed(2)}`;
+      });
+      line.setAttribute('points', pts.join(' '));
+      const first = pts[0].split(',')[0];
+      const last = pts[pts.length - 1].split(',')[0];
+      area.setAttribute('points', `${first},100 ${pts.join(' ')} ${last},100`);
+      for (const { q, label } of labels) label.textContent = scale.format(scale.max * q);
+      tweenText(valueEl, raw, formatCurrent);
+      valueEl.title = title;
+      plot.setAttribute('aria-label', `${baseLabel}: ${formatCurrent(raw)} agora, pico de ${formatCurrent(peak)} em ${samples.length * REFRESH_MS / 1000} segundos`);
+    },
+  };
 }
 
-function legendItemFor(category) {
-  let item = legendItems.get(category.key);
-  if (item) return item;
-  const li = document.createElement('li');
-  const label = document.createElement('span');
-  label.textContent = category.label;
-  const percent = document.createElement('span');
-  percent.className = 'legend-percent';
-  li.append(swatch(category.key), label, percent);
-  legend.append(li);
-  item = { li, percent };
-  legendItems.set(category.key, item);
-  return item;
-}
+const memoryChart = makeChart('mem', memoryScale, formatMemory);
+const cpuChart = makeChart('cpu', cpuScale, formatPercent);
 
-function renderBreakdown(categories, totalKB) {
-  const visible = [];
-  for (const category of categories) {
-    const share = totalKB ? (category.memoryKB / totalKB) * 100 : 0;
-    const seg = segmentFor(category);
-    seg.hidden = category.memoryKB <= 0;
-    seg.style.width = `${share}%`;
-    seg.dataset.label = category.label;
-    seg.dataset.value = `${formatMemory(category.memoryKB)} · ${formatPercent(share)}`;
-    seg.classList.remove('first', 'last');
-    if (!seg.hidden) visible.push(seg);
-    legendItemFor(category).percent.textContent = formatPercent(share);
-  }
-  visible[0]?.classList.add('first');
-  visible[visible.length - 1]?.classList.add('last');
+function renderCharts({ totalKB, systemTotalKB, cpuTotalPercent, cpuCores }) {
+  const percent = systemTotalKB ? Math.round((totalKB / systemTotalKB) * 100) : 0;
+  memoryChart.push(totalKB, `${percent}% da RAM · ${formatMemory(systemTotalKB)}`);
+  cpuChart.push(cpuTotalPercent, `${cpuCores} ${cpuCores === 1 ? 'núcleo' : 'núcleos'}`);
 }
 
 // Reordena só quando a ordem muda: mover um nó reinsere o elemento e
@@ -165,14 +134,28 @@ function tabRowFor(id) {
   if (row) return row;
   const li = document.createElement('li');
   li.className = 'row';
+  const tile = document.createElement('span');
+  tile.className = 'tile';
+  tile.setAttribute('aria-hidden', 'true');
   const main = document.createElement('div');
   main.className = 'row-main';
+  const line = document.createElement('div');
+  line.className = 'row-line';
   const title = document.createElement('span');
   title.className = 'row-title';
   const pill = document.createElement('span');
   pill.className = 'pill';
   pill.textContent = 'Ativa';
-  main.append(title, pill);
+  line.append(title, pill);
+  const track = document.createElement('div');
+  track.className = 'bar-track';
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  track.append(bar);
+  const note = document.createElement('span');
+  note.className = 'row-note';
+  note.textContent = 'processo compartilhado';
+  main.append(line, track, note);
   const value = document.createElement('span');
   value.className = 'row-value';
   const close = document.createElement('button');
@@ -184,18 +167,20 @@ function tabRowFor(id) {
     await window.memoryAPI.closeTab(id);
     refresh();
   });
-  const track = document.createElement('div');
-  track.className = 'bar-track';
-  const bar = document.createElement('div');
-  bar.className = 'bar';
-  track.append(bar);
-  const note = document.createElement('span');
-  note.className = 'row-note';
-  note.textContent = 'processo compartilhado';
-  li.append(main, value, close, track, note);
-  row = { li, title, pill, value, close, bar, note };
+  li.append(tile, main, value, close);
+  row = { li, tile, title, pill, value, close, bar, note };
   tabRows.set(id, row);
   return row;
+}
+
+// Primeira letra do título (ou do endereço) para o ícone da linha.
+function tileLetter(tab) {
+  let text = tab.title || '';
+  if (!text.trim()) {
+    try { text = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { text = tab.url || ''; }
+  }
+  const first = Array.from(text.trim())[0];
+  return first ? first.toLocaleUpperCase('pt-BR') : '?';
 }
 
 function renderTabs(tabs) {
@@ -206,6 +191,7 @@ function renderTabs(tabs) {
     const row = tabRowFor(tab.id);
     // textContent e atributos (nunca innerHTML): título e URL vêm de páginas web.
     row.title.textContent = tab.title || tab.url;
+    row.tile.textContent = tileLetter(tab);
     row.li.title = tab.title ? `${tab.title}\n${tab.url}` : tab.url;
     row.close.setAttribute('aria-label', `Fechar aba ${tab.title || tab.url}`);
     row.close.title = 'Fechar aba';
@@ -221,9 +207,7 @@ function renderTabs(tabs) {
 
 async function refresh() {
   const usage = await window.memoryAPI.getUsage();
-  renderGauge(usage);
-  renderCpu(usage);
-  renderBreakdown(usage.categories, usage.totalKB);
+  renderCharts(usage);
   renderTabs(usage.tabs);
 }
 
@@ -236,7 +220,6 @@ function start() {
 function stop() {
   clearInterval(timer);
   timer = null;
-  tooltip.hidden = true;
 }
 
 window.memoryAPI.onVisibility((visible) => {
