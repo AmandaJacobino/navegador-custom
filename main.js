@@ -149,7 +149,7 @@ const bookmarksPanel = createOverlayPanel({
   getUiHeight: () => UI_HEIGHT,
   preload: BOOKMARKS_PRELOAD,
   page: 'bookmarks.html',
-  defaultSize: (content, uiHeight) => ({ width: 480, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
+  defaultSize: (content, uiHeight) => ({ width: 560, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
   onKeyDown: (event, input, view) => {
     if (input.control && input.key.toLowerCase() === 'n') {
       event.preventDefault();

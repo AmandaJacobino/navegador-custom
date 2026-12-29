@@ -1,13 +1,27 @@
+// Painel de favoritos: lista de pastas à esquerda e, à direita, os favoritos da
+// pasta escolhida ("Todos" mostra tudo). O modelo é plano (ver bookmarks-model.js):
+// uma pasta só guarda favoritos e fica na raiz.
+
 // Escapa texto vindo do usuário ou de páginas antes de entrar em innerHTML.
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-const tree = document.getElementById('tree');
-const empty = document.getElementById('empty');
-// Cabeçalho, fechar e redimensionar ficam em panel-frame.js.
+// Ícones fixos do app (nunca vêm de páginas), no mesmo traço dos outros painéis.
+const icon = (paths) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const ICONS = {
+  down: icon('<path d="M6 9l6 6 6-6"/>'),
+  folder: icon('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  trash: icon('<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'),
+  pencil: icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+};
+
+const folderList = document.getElementById('folder-list');
+const newFolderSlot = document.getElementById('new-folder-slot');
 const newFolderBtn = document.getElementById('new-folder-btn');
-const newFolderRow = document.getElementById('new-folder-row');
+const searchInput = document.getElementById('search');
+const list = document.getElementById('list');
+const empty = document.getElementById('empty');
 const confirmDeleteDialog = document.getElementById('confirm-delete-dialog');
 const confirmDeleteMessage = confirmDeleteDialog.querySelector('.confirm-delete-message');
 const bulkBar = document.getElementById('bulk-bar');
@@ -16,16 +30,36 @@ const bulkMoveSlot = document.getElementById('bulk-move-slot');
 const bulkCancelBtn = bulkBar.querySelector('.bulk-cancel');
 
 let items = [];
-const collapsedFolders = new Set();
-// Seleção em massa (issue #9) — ids de favoritos e/ou pastas marcados pra
-// mover de uma vez, independente de profundidade na árvore.
+let selectedFolderId = null; // null = "Todos"
+let query = '';
+// Seleção em massa: ids de favoritos marcados para mover de uma vez.
 const selectedIds = new Set();
 
-// Mover um favorito arrastando pra uma pasta (issue #9) via mouse events em
-// vez do drag-and-drop HTML5 nativo — mesmo problema documentado em
-// renderer.js pra reordenar abas: no Linux/Wayland o DnD nativo do Chromium
-// trava a janela (dragend/drop não disparam de forma confiável).
-let dragBookmark = null; // { id, el, hoverRow, moved }
+const bookmarksOf = () => items.filter((b) => b.type === 'bookmark');
+const foldersOf = () => items.filter((b) => b.type === 'folder');
+
+// Primeira letra do título (ou do endereço) para o ícone do favorito.
+function tileLetter(entry) {
+  let text = entry.title || '';
+  if (!text.trim()) {
+    try { text = new URL(entry.url).hostname.replace(/^www\./, ''); } catch { text = entry.url || ''; }
+  }
+  const first = Array.from(text.trim())[0];
+  return first ? first.toLocaleUpperCase('pt-BR') : '?';
+}
+
+// Endereço sem o protocolo e a barra final, como no desenho aprovado.
+const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+
+function folderLabel(parentId) {
+  return foldersOf().find((f) => f.id === parentId)?.title ?? 'Sem pasta';
+}
+
+// Mover um favorito arrastando pra uma pasta via mouse events em vez do
+// drag-and-drop HTML5 nativo: no Linux/Wayland o DnD nativo do Chromium trava a
+// janela (dragend/drop não disparam de forma confiável), mesmo problema
+// documentado em renderer.js pra reordenar abas.
+let dragBookmark = null; // { id, el, hoverItem, moved }
 let suppressNextClick = false;
 
 function onBookmarkDragMove(e) {
@@ -36,63 +70,33 @@ function onBookmarkDragMove(e) {
     dragBookmark.el.classList.add('dragging');
   }
   const target = document.elementFromPoint(e.clientX, e.clientY);
-  const folderRow = target ? target.closest('[data-drop-folder-id]') : null;
-  if (dragBookmark.hoverRow && dragBookmark.hoverRow !== folderRow) {
-    dragBookmark.hoverRow.classList.remove('drag-over');
-  }
-  if (folderRow) folderRow.classList.add('drag-over');
-  dragBookmark.hoverRow = folderRow;
+  const folderItem = target ? target.closest('[data-drop-folder-id]') : null;
+  if (dragBookmark.hoverItem && dragBookmark.hoverItem !== folderItem) dragBookmark.hoverItem.classList.remove('drag-over');
+  if (folderItem) folderItem.classList.add('drag-over');
+  dragBookmark.hoverItem = folderItem;
 }
 
-function onBookmarkDragEnd(e) {
+function onBookmarkDragEnd() {
   document.removeEventListener('mousemove', onBookmarkDragMove);
   document.removeEventListener('mouseup', onBookmarkDragEnd);
   if (dragBookmark?.moved) {
+    // O clique que acompanha o fim do arraste não deve abrir o favorito. A
+    // marca é limpa logo depois, porque se o mouse foi solto em outro elemento
+    // o clique nunca chega no botão e ela ficaria engolindo o clique seguinte.
     suppressNextClick = true;
+    setTimeout(() => { suppressNextClick = false; }, 0);
     dragBookmark.el.classList.remove('dragging');
-    if (dragBookmark.hoverRow) {
-      dragBookmark.hoverRow.classList.remove('drag-over');
-      const folderId = Number(dragBookmark.hoverRow.dataset.dropFolderId);
-      window.bookmarksAPI.move(dragBookmark.id, folderId).then(load);
-    } else {
-      // Soltar em área vazia da árvore (fora de qualquer pasta) volta o
-      // favorito pra raiz; soltar fora da árvore inteira cancela.
-      const target = document.elementFromPoint(e.clientX, e.clientY);
-      if (target?.closest('#tree')) window.bookmarksAPI.move(dragBookmark.id, null).then(load);
+    if (dragBookmark.hoverItem) {
+      dragBookmark.hoverItem.classList.remove('drag-over');
+      window.bookmarksAPI.move(dragBookmark.id, Number(dragBookmark.hoverItem.dataset.dropFolderId)).then(load);
     }
   }
   dragBookmark = null;
 }
 
-function folderLabel(parentId) {
-  if (parentId == null) return 'Raiz';
-  const folder = items.find((b) => b.id === parentId && b.type === 'folder');
-  return folder ? folder.title : 'Raiz';
-}
-
-// Uma pasta não pode ir pra dentro de si mesma nem de uma subpasta dela —
-// criaria um ciclo que a torna inalcançável a partir da raiz (e some com
-// tudo que tiver dentro). Calcula o próprio id + todos os descendentes pra
-// excluir do dropdown, em vez de deixar a pessoa escolher e falhar depois.
-function folderAndDescendantIds(folderId) {
-  const ids = new Set([folderId]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const b of items) {
-      if (b.type === 'folder' && ids.has(b.parentId) && !ids.has(b.id)) {
-        ids.add(b.id);
-        grew = true;
-      }
-    }
-  }
-  return ids;
-}
-
-// Posiciona o painel do dropdown como position:fixed calculado à mão, em
-// vez de CSS anchor positioning (position-area) — o Chromium do Electron
-// 31 está bem na borda do suporte a essa feature, então preferimos o modo
-// manual, que a própria spec do Popover cita como alternativa válida.
+// Posiciona o painel do dropdown como position:fixed calculado à mão, em vez de
+// CSS anchor positioning: o Chromium do Electron 31 está na borda do suporte, e
+// a própria spec do Popover cita o modo manual como alternativa válida.
 function positionFolderPanel(trigger, panel) {
   const rect = trigger.getBoundingClientRect();
   const panelRect = panel.getBoundingClientRect();
@@ -101,34 +105,27 @@ function positionFolderPanel(trigger, panel) {
     ? rect.bottom + 4
     : rect.top - panelRect.height - 4;
   panel.style.top = `${Math.max(4, top)}px`;
-  panel.style.left = `${Math.min(rect.left, window.innerWidth - panelRect.width - 8)}px`;
+  panel.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - panelRect.width - 8))}px`;
 }
 
-// Dropdown customizado de "mover pra pasta", usando a Popover API
-// (suportada desde o Chrome 116, então funciona no Chromium do Electron
-// 31) em vez de um <select> nativo, que não combinava com o resto do
-// visual. Compartilhado entre o seletor de cada linha (um item por vez) e
-// o da barra de seleção em massa (vários de uma vez) — só muda o rótulo
-// do botão, quais pastas ficam de fora da lista e o que roda ao escolher.
-function renderFolderPickerBase(panelId, triggerLabel, excludeIds, onSelect) {
+// Dropdown "mover pra pasta" com a Popover API (desde o Chrome 116) em vez de um
+// <select> nativo. Compartilhado entre o seletor de cada linha e o da barra de
+// seleção em massa: só muda o rótulo do botão e o que roda ao escolher.
+function renderFolderPicker(panelId, triggerLabel, onSelect, { compact = false } = {}) {
   const wrapper = document.createElement('div');
   wrapper.className = 'folder-picker';
   wrapper.innerHTML = `
-    <button type="button" class="folder-picker-trigger" popovertarget="${panelId}" popovertargetaction="toggle" title="Mover para pasta">
-      <span class="current">${escapeHtml(triggerLabel)}</span>
-      <span class="chevron">▾</span>
+    <button type="button" class="folder-picker-trigger act${compact ? ' compact' : ''}" popovertarget="${panelId}" popovertargetaction="toggle" title="Mover para pasta" aria-label="Mover para pasta (agora: ${escapeHtml(triggerLabel)})">
+      ${compact ? ICONS.folder : `<span class="current">${escapeHtml(triggerLabel)}</span>${ICONS.down}`}
     </button>
     <div id="${panelId}" class="folder-picker-panel" popover="auto"></div>
   `;
   const trigger = wrapper.querySelector('.folder-picker-trigger');
   const panel = wrapper.querySelector('.folder-picker-panel');
-
-  const folders = items.filter((b) => b.type === 'folder' && !excludeIds.has(b.id));
-  const options = [{ id: '', title: 'Raiz' }, ...folders];
+  const options = [{ id: '', title: 'Sem pasta' }, ...foldersOf()];
   panel.innerHTML = options
     .map((f) => `<button type="button" class="folder-option" data-value="${f.id}">${escapeHtml(f.title)}</button>`)
     .join('');
-
   panel.addEventListener('toggle', (e) => {
     if (e.newState === 'open') positionFolderPanel(trigger, panel);
   });
@@ -140,28 +137,6 @@ function renderFolderPickerBase(panelId, triggerLabel, excludeIds, onSelect) {
     });
   });
   return wrapper;
-}
-
-function renderFolderPicker(item, excludeIds = new Set()) {
-  return renderFolderPickerBase(
-    `fp-${item.id}`,
-    folderLabel(item.parentId),
-    excludeIds,
-    (targetId) => window.bookmarksAPI.move(item.id, targetId).then(load),
-  );
-}
-
-// Pastas que não podem ser destino da seleção em massa: qualquer pasta
-// selecionada e todas as suas descendentes (moveria a pasta pra dentro
-// dela mesma). Bem menos comum que o caso de um item só, mas o mesmo
-// motivo do folderAndDescendantIds de um item vale aqui.
-function selectedExcludedFolderIds() {
-  const excluded = new Set();
-  selectedIds.forEach((id) => {
-    const entry = items.find((b) => b.id === id);
-    if (entry?.type === 'folder') folderAndDescendantIds(entry.id).forEach((fid) => excluded.add(fid));
-  });
-  return excluded;
 }
 
 async function bulkMoveSelected(targetId) {
@@ -178,9 +153,7 @@ function updateBulkBar() {
   bulkMoveSlot.innerHTML = '';
   if (count === 0) return;
   bulkCount.textContent = count === 1 ? '1 item selecionado' : `${count} itens selecionados`;
-  bulkMoveSlot.appendChild(
-    renderFolderPickerBase('bulk-move-panel', 'Mover para', selectedExcludedFolderIds(), bulkMoveSelected),
-  );
+  bulkMoveSlot.appendChild(renderFolderPicker('bulk-move-panel', 'Mover para', bulkMoveSelected));
 }
 
 function toggleSelected(id, checked) {
@@ -195,13 +168,14 @@ bulkCancelBtn.addEventListener('click', () => {
 });
 
 // Substitui um elemento por um <input> inline pra edição (Electron não
-// implementa window.prompt() no Linux — ele retorna null sem abrir diálogo
-// nenhum, então toda edição de texto aqui precisa ser feita in-page).
+// implementa window.prompt() no Linux: ele retorna null sem abrir diálogo, então
+// toda edição de texto aqui precisa ser feita na página).
 function editInline(anchorEl, initialValue, onSubmit) {
   const input = document.createElement('input');
   input.type = 'text';
   input.value = initialValue;
   input.className = 'inline-edit';
+  input.setAttribute('aria-label', 'Novo nome');
   anchorEl.replaceWith(input);
   input.focus();
   input.select();
@@ -221,56 +195,43 @@ function editInline(anchorEl, initialValue, onSubmit) {
   input.addEventListener('blur', () => finish(true));
 }
 
-// Formulário inline de "nova pasta/subpasta", inserido logo após o botão
-// que o abriu.
-function showNewFolderForm(afterEl, parentId) {
-  const existing = document.querySelector('.new-folder-form');
-  if (existing) existing.remove();
-
+// Formulário de "nova pasta" no lugar do botão, na coluna das pastas.
+function showNewFolderForm() {
+  if (document.querySelector('.new-folder-form')) {
+    document.querySelector('.new-folder-form input').focus();
+    return;
+  }
   const form = document.createElement('div');
-  form.className = 'row new-folder-form';
-  form.innerHTML = `<input type="text" placeholder="Nome da pasta" /> <button class="confirm-btn">Criar</button>`;
-  afterEl.insertAdjacentElement('afterend', form);
-  animateElementEntrance(form);
+  form.className = 'new-folder-form';
+  form.innerHTML = `<input type="text" placeholder="Nome da pasta" aria-label="Nome da pasta" /> <button type="button" class="confirm-btn">Criar</button>`;
+  newFolderBtn.hidden = true;
+  newFolderSlot.append(form);
 
   const input = form.querySelector('input');
   const confirmBtn = form.querySelector('.confirm-btn');
   input.focus();
   let submitted = false;
-  const cancel = () => { animateElementRemoval(form).then(() => form.remove()); };
+  const close = () => { form.remove(); newFolderBtn.hidden = false; };
   const submit = () => {
     if (submitted) return;
     const title = input.value.trim();
-    if (!title) { cancel(); return; }
+    if (!title) { close(); return; }
     submitted = true;
     confirmBtn.disabled = true;
-    // O formulário de pasta na raiz fica fora de #tree (fica ao lado do
-    // botão "+ Nova pasta"), então o load() abaixo — que só redesenha
-    // #tree e #speeddial — não o remove sozinho.
-    window.bookmarksAPI.addFolder(title, parentId).then(() => {
-      form.remove();
-      load();
-    });
+    window.bookmarksAPI.addFolder(title).then(() => { close(); load(); });
   };
   confirmBtn.addEventListener('click', submit);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') submit();
-    if (e.key === 'Escape') cancel();
+    if (e.key === 'Escape') close();
   });
 }
 
-function countDescendants(folderId) {
-  const direct = items.filter((b) => b.parentId === folderId);
-  return direct.reduce((total, item) => {
-    return total + 1 + (item.type === 'folder' ? countDescendants(item.id) : 0);
-  }, 0);
-}
-
-// Excluir uma pasta apaga tudo dentro dela junto — sem aviso nenhum antes
-// disso já causou perda de dados sem querer. Pede confirmação mesmo pra
-// pasta vazia, pra manter o botão de excluir sempre com a mesma trava.
-function confirmFolderDeletion(folder) {
-  confirmDeleteMessage.textContent = `Tem certeza que deseja excluir "${folder.title}"?`;
+// Excluir uma pasta apaga os favoritos de dentro junto: pede confirmação mesmo
+// pra pasta vazia, pra manter o botão de excluir sempre com a mesma trava.
+function confirmFolderDeletion(folder, count) {
+  confirmDeleteMessage.textContent = `Tem certeza que deseja excluir "${folder.title}"?`
+    + (count > 0 ? ` ${count === 1 ? 'O favorito dentro dela também será excluído.' : `Os ${count} favoritos dentro dela também serão excluídos.`}` : '');
   confirmDeleteDialog.showModal();
   return new Promise((resolve) => {
     confirmDeleteDialog.addEventListener(
@@ -281,44 +242,98 @@ function confirmFolderDeletion(folder) {
   });
 }
 
-function renderBookmarkRow(entry) {
+function folderItem({ folder, title, count }) {
   const li = document.createElement('li');
+  li.className = 'folder-item';
+  if (folder) li.dataset.dropFolderId = folder.id;
+
+  const select = document.createElement('button');
+  select.type = 'button';
+  select.className = 'folder-select';
+  select.innerHTML = `${ICONS.folder}<span class="name">${escapeHtml(title)}</span><span class="count">${count}</span>`;
+  if ((folder?.id ?? null) === selectedFolderId) select.setAttribute('aria-current', 'true');
+  select.addEventListener('click', () => {
+    selectedFolderId = folder?.id ?? null;
+    renderFolders();
+    renderList();
+    // A coluna foi redesenhada: devolve o foco ao botão da pasta escolhida.
+    folderList.querySelector('[aria-current="true"]')?.focus();
+  });
+  li.append(select);
+
+  if (folder) {
+    const actions = document.createElement('span');
+    actions.className = 'folder-actions';
+    actions.innerHTML = `
+      <button type="button" class="act rename-folder" title="Renomear pasta" aria-label="Renomear pasta ${escapeHtml(folder.title)}">${ICONS.pencil}</button>
+      <button type="button" class="act delete-folder" title="Excluir pasta" aria-label="Excluir pasta ${escapeHtml(folder.title)}">${ICONS.trash}</button>
+    `;
+    actions.querySelector('.rename-folder').addEventListener('click', () => {
+      editInline(select, folder.title, (name) => window.bookmarksAPI.rename(folder.id, name).then(load));
+    });
+    actions.querySelector('.delete-folder').addEventListener('click', () => {
+      confirmFolderDeletion(folder, count).then((confirmed) => {
+        if (!confirmed) return;
+        window.bookmarksAPI.remove(folder.id).then(load);
+      });
+    });
+    li.append(actions);
+  }
+  return li;
+}
+
+function renderFolders() {
+  folderList.innerHTML = '';
+  const marks = bookmarksOf();
+  folderList.append(folderItem({ folder: null, title: 'Todos', count: marks.length }));
+  for (const folder of foldersOf()) {
+    folderList.append(folderItem({ folder, title: folder.title, count: marks.filter((b) => b.parentId === folder.id).length }));
+  }
+}
+
+function bookmarkRow(entry) {
+  const name = entry.title || entry.url;
+  const li = document.createElement('li');
+  li.className = 'row';
   li.innerHTML = `
-    <div class="row bookmark-row">
-      <div class="row-main">
-        <input type="checkbox" class="select-checkbox" aria-label="Selecionar ${escapeHtml(entry.title || entry.url)}" />
-        <span class="bookmark-dot">●</span>
-        <span class="entry-title" title="Renomear">${escapeHtml(entry.title || entry.url)}</span>
-        <span class="move-slot"></span>
-        <button class="delete-btn" title="Remover">✕</button>
-      </div>
-      <span class="entry-url">${escapeHtml(entry.url)}</span>
-    </div>
+    <input type="checkbox" class="select-checkbox" aria-label="Selecionar ${escapeHtml(name)}" />
+    <button type="button" class="entry-open" title="${escapeHtml(entry.url)}">
+      <span class="tile" aria-hidden="true">${escapeHtml(tileLetter(entry))}</span>
+      <span class="entry-text">
+        <span class="entry-title">${escapeHtml(name)}</span>
+        <span class="entry-url">${escapeHtml(shortUrl(entry.url))}</span>
+      </span>
+    </button>
+    <span class="row-actions">
+      <span class="move-slot"></span>
+      <button type="button" class="act rename-btn" title="Renomear" aria-label="Renomear ${escapeHtml(name)}">${ICONS.pencil}</button>
+      <button type="button" class="act delete-btn" title="Excluir" aria-label="Excluir ${escapeHtml(name)}">${ICONS.trash}</button>
+    </span>
   `;
-  const row = li.querySelector('.row');
-  li.querySelector('.move-slot').replaceWith(renderFolderPicker(entry));
+  const open = li.querySelector('.entry-open');
+  li.querySelector('.move-slot').replaceWith(
+    renderFolderPicker(`fp-${entry.id}`, folderLabel(entry.parentId), (target) => window.bookmarksAPI.move(entry.id, target).then(load), { compact: true }),
+  );
 
   const checkbox = li.querySelector('.select-checkbox');
   checkbox.checked = selectedIds.has(entry.id);
   checkbox.addEventListener('change', () => toggleSelected(entry.id, checkbox.checked));
 
-  // Arrastar um favorito pra cima de uma pasta move ele pra lá — o select
-  // continua funcionando como alternativa (útil quando a pasta de destino
-  // tem muitos itens e mirar nela com o mouse fica ruim).
-  row.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.target.closest('select') || e.target.closest('button') || e.target.closest('input')) return;
-    dragBookmark = { id: entry.id, el: row, startX: e.clientX, startY: e.clientY, moved: false, hoverRow: null };
+  // Arrastar o favorito pra cima de uma pasta move ele pra lá; o seletor da
+  // linha continua como alternativa (útil pra voltar pra "Sem pasta").
+  li.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('.select-checkbox, .act, .folder-picker, input')) return;
+    dragBookmark = { id: entry.id, el: li, startX: e.clientX, startY: e.clientY, moved: false, hoverItem: null };
     document.addEventListener('mousemove', onBookmarkDragMove);
     document.addEventListener('mouseup', onBookmarkDragEnd);
   });
 
-  li.querySelector('.entry-title').addEventListener('click', (e) => {
-    if (suppressNextClick) { suppressNextClick = false; return; }
-    editInline(e.target, entry.title || entry.url, (title) => window.bookmarksAPI.rename(entry.id, title).then(load));
-  });
-  li.querySelector('.entry-url').addEventListener('click', () => {
-    if (suppressNextClick) { suppressNextClick = false; return; }
+  open.addEventListener('click', () => {
+    if (suppressNextClick) return;
     window.bookmarksAPI.openUrl(entry.url);
+  });
+  li.querySelector('.rename-btn').addEventListener('click', () => {
+    editInline(open, name, (title) => window.bookmarksAPI.rename(entry.id, title).then(load));
   });
   li.querySelector('.delete-btn').addEventListener('click', () => {
     window.bookmarksAPI.remove(entry.id).then(load);
@@ -326,170 +341,32 @@ function renderBookmarkRow(entry) {
   return li;
 }
 
-// Anima a lista de filhos de uma pasta entre recolhida e aberta usando a
-// Web Animations API (funciona em qualquer Chromium, ao contrário de
-// interpolate-size/calc-size(), que só chegaram no Chrome 129 — o
-// Electron 31 empacota o Chromium 126). Os keyframes de altura são
-// definidos explicitamente, então não dependem do estilo atual do
-// elemento nem exigem forçar reflow.
-function setFolderCollapsed(childList, toggleBtn, collapsed, { animate = true } = {}) {
-  toggleBtn.setAttribute('aria-expanded', String(!collapsed));
-  toggleBtn.setAttribute('aria-label', collapsed ? 'Expandir pasta' : 'Recolher pasta');
+function matchesQuery(entry) {
+  if (!query) return true;
+  const q = query.toLocaleLowerCase('pt-BR');
+  return (entry.title || '').toLocaleLowerCase('pt-BR').includes(q) || entry.url.toLocaleLowerCase('pt-BR').includes(q);
+}
 
-  childList.getAnimations().forEach((a) => a.cancel());
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (!animate || reduceMotion) {
-    childList.style.height = '';
-    childList.style.overflow = '';
-    childList.hidden = collapsed;
-    return;
-  }
-
-  const duration = 220;
-  const easing = 'cubic-bezier(0.4, 0, 0.2, 1)';
-
-  if (collapsed) {
-    const startHeight = childList.scrollHeight;
-    childList.style.overflow = 'hidden';
-    const anim = childList.animate(
-      [{ height: `${startHeight}px` }, { height: '0px' }],
-      { duration, easing, fill: 'forwards' },
-    );
-    anim.onfinish = () => {
-      childList.hidden = true;
-      childList.style.height = '';
-      childList.style.overflow = '';
-    };
-  } else {
-    childList.hidden = false;
-    const endHeight = childList.scrollHeight;
-    childList.style.overflow = 'hidden';
-    const anim = childList.animate(
-      [{ height: '0px' }, { height: `${endHeight}px` }],
-      { duration, easing, fill: 'forwards' },
-    );
-    anim.onfinish = () => {
-      childList.style.height = '';
-      childList.style.overflow = '';
-    };
+function renderList() {
+  const visible = bookmarksOf().filter((b) => (selectedFolderId == null || b.parentId === selectedFolderId) && matchesQuery(b));
+  list.innerHTML = '';
+  visible.forEach((b) => list.append(bookmarkRow(b)));
+  empty.hidden = visible.length > 0;
+  if (visible.length === 0) {
+    if (query) empty.textContent = 'Nenhum favorito encontrado.';
+    else if (selectedFolderId != null) empty.textContent = 'Esta pasta está vazia.';
+    else empty.textContent = 'Nenhum favorito salvo ainda.';
   }
 }
 
-// Anima a saída de um elemento (linha da árvore ao excluir uma pasta,
-// formulário de nova pasta ao cancelar) antes de mexer nos dados de
-// verdade ou removê-lo — sem isso ele some de golpe.
-function animateElementRemoval(el) {
-  return new Promise((resolve) => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      resolve();
-      return;
-    }
-    const startHeight = el.getBoundingClientRect().height;
-    const startMargin = getComputedStyle(el).marginBottom;
-    el.style.overflow = 'hidden';
-    el.style.pointerEvents = 'none';
-    const anim = el.animate(
-      [
-        { opacity: 1, height: `${startHeight}px`, marginBottom: startMargin },
-        { opacity: 0, height: '0px', marginBottom: '0px' },
-      ],
-      { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
-    );
-    anim.onfinish = resolve;
-  });
-}
-
-// Contrário de animateElementRemoval — usado ao inserir o formulário de
-// nova pasta, pra ele crescer suavemente em vez de aparecer de golpe. O
-// elemento já precisa estar no DOM (com o tamanho final) quando chamada.
-function animateElementEntrance(el) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const endHeight = el.getBoundingClientRect().height;
-  const endMargin = getComputedStyle(el).marginBottom;
-  el.style.overflow = 'hidden';
-  const anim = el.animate(
-    [
-      { opacity: 0, height: '0px', marginBottom: '0px' },
-      { opacity: 1, height: `${endHeight}px`, marginBottom: endMargin },
-    ],
-    { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
-  );
-  anim.onfinish = () => {
-    el.style.height = '';
-    el.style.overflow = '';
-    el.style.marginBottom = '';
-  };
-}
-
-function renderFolderNode(folder, depth = 0) {
-  const li = document.createElement('li');
-  const count = countDescendants(folder.id);
-  const childrenId = `children-${folder.id}`;
-  const isCollapsed = collapsedFolders.has(folder.id);
-  li.innerHTML = `
-    <div class="row folder-row" data-drop-folder-id="${folder.id}">
-      <button
-        type="button"
-        class="folder-toggle"
-        aria-expanded="${!isCollapsed}"
-        aria-controls="${childrenId}"
-        aria-label="${isCollapsed ? 'Expandir pasta' : 'Recolher pasta'}"
-      ><span class="chevron-icon" aria-hidden="true">▸</span></button>
-      <span class="folder-title" title="Renomear">${escapeHtml(folder.title)}</span>
-      <span class="folder-count">${count}</span>
-      <button class="delete-btn" title="Remover pasta">✕</button>
-    </div>
-  `;
-  const row = li.querySelector('.row');
-  row.style.setProperty('--depth', String(depth));
-  const toggleBtn = li.querySelector('.folder-toggle');
-
-  const childList = document.createElement('ul');
-  childList.id = childrenId;
-  renderLevel(childList, folder.id, depth + 1);
-  li.appendChild(childList);
-  setFolderCollapsed(childList, toggleBtn, isCollapsed, { animate: false });
-
-  // Clicar em qualquer ponto vazio da linha (não só no botão ▸) recolhe ou
-  // reabre a pasta — só os controles com ação própria (renomear, remover)
-  // ficam de fora.
-  row.addEventListener('click', (e) => {
-    if (e.target.closest('.folder-title, .delete-btn')) return;
-    const willCollapse = !collapsedFolders.has(folder.id);
-    if (willCollapse) collapsedFolders.add(folder.id);
-    else collapsedFolders.delete(folder.id);
-    setFolderCollapsed(childList, toggleBtn, willCollapse);
-  });
-  li.querySelector('.folder-title').addEventListener('click', (e) => {
-    editInline(e.target, folder.title, (title) => window.bookmarksAPI.rename(folder.id, title).then(load));
-  });
-  li.querySelector('.delete-btn').addEventListener('click', () => {
-    confirmFolderDeletion(folder).then((confirmed) => {
-      if (!confirmed) return;
-      animateElementRemoval(li).then(() => window.bookmarksAPI.remove(folder.id).then(load));
-    });
-  });
-
-  return li;
-}
-
-function renderLevel(container, parentId, depth = 0) {
-  const children = items.filter((b) => (b.parentId ?? null) === parentId);
-  children.filter((b) => b.type === 'folder').forEach((f) => container.appendChild(renderFolderNode(f, depth)));
-  children.filter((b) => b.type === 'bookmark').forEach((b) => container.appendChild(renderBookmarkRow(b)));
-}
-
-function render(list) {
-  items = list;
-  // Um item selecionado pode ter sido removido (excluído, ou dentro de uma
-  // pasta excluída) entre uma seleção e outra — tira ele da seleção pra
-  // não contar na barra nem sobrar num alvo de mover em massa inválido.
+function render(data) {
+  items = data;
+  // Um item selecionado pode ter sido removido entre uma seleção e outra: sai da
+  // seleção, pra não contar na barra nem sobrar como alvo de um mover em massa.
   selectedIds.forEach((id) => { if (!items.some((b) => b.id === id)) selectedIds.delete(id); });
-
-  empty.hidden = items.length > 0;
-  tree.innerHTML = '';
-  renderLevel(tree, null);
+  if (selectedFolderId != null && !foldersOf().some((f) => f.id === selectedFolderId)) selectedFolderId = null;
+  renderFolders();
+  renderList();
   updateBulkBar();
 }
 
@@ -497,11 +374,14 @@ async function load() {
   render(await window.bookmarksAPI.getAll());
 }
 
-newFolderBtn.addEventListener('click', () => showNewFolderForm(newFolderRow, null));
-// Ctrl+N não tinha nenhum uso no app — vira o atalho de "nova pasta" só
-// enquanto esta janela está em foco (registrado por janela no main.js,
-// igual ao Ctrl+W de cada janela secundária).
-window.bookmarksAPI.onNewFolderShortcut(() => showNewFolderForm(newFolderRow, null));
+searchInput.addEventListener('input', () => {
+  query = searchInput.value.trim();
+  renderList();
+});
+newFolderBtn.addEventListener('click', showNewFolderForm);
+// Ctrl+N não tinha nenhum uso no app: vira o atalho de "nova pasta" só enquanto
+// este painel está em foco (registrado no main.js).
+window.bookmarksAPI.onNewFolderShortcut(showNewFolderForm);
 
 window.bookmarksAPI.onUpdate(render);
 load();

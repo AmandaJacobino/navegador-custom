@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('bookmarksAPI', {
   remove: (id) => ipcRenderer.invoke('bookmarks:remove', id),
   rename: (id, title) => ipcRenderer.invoke('bookmarks:rename', id, title),
   move: (id, parentId) => ipcRenderer.invoke('bookmarks:move', id, parentId),
-  addFolder: (title, parentId) => ipcRenderer.invoke('bookmarks:addFolder', title, parentId),
+  addFolder: (title) => ipcRenderer.invoke('bookmarks:addFolder', title),
   onUpdate: (callback) => ipcRenderer.on('bookmarks:update', (_e, data) => callback(data)),
   onNewFolderShortcut: (callback) => ipcRenderer.on('bookmarks:new-folder-shortcut', callback),
 });
