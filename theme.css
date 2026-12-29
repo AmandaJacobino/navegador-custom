@@ -1,0 +1,60 @@
+/* Tokens de design compartilhados por todas as páginas da interface (janela,
+   painéis, menus, downloads e impressão). A paleta é a da direção visual
+   "Ignição". O tema escuro é o padrão; o claro entra com data-theme="light"
+   na tag <html>. Quem troca o atributo é o código de tema (ver #16). */
+
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/chakra-petch-latin-600.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+
+  --color-bg: #0b0b0f;           /* fundo da janela */
+  --color-panel: #101015;        /* painéis e menus flutuantes */
+  --color-surface: #17171e;      /* cartões, campos, itens de lista */
+  --color-surface-2: #22222c;    /* hover e superfícies em destaque */
+  --color-line: #2a2a35;         /* bordas e divisores */
+  --color-ink: #f2f2f6;          /* texto principal */
+  --color-muted: #a3a3b2;        /* texto secundário */
+  --color-accent: #ff3b5c;       /* cor de destaque (personalizável) */
+  --color-accent-ink: #0b0b0f;   /* texto sobre a cor de destaque */
+  --color-accent-soft: rgba(255, 59, 92, 0.15);
+
+  --radius: 10px;
+  --font-title: 'Chakra Petch', system-ui, sans-serif;
+  --font-body: system-ui, 'Segoe UI', Roboto, sans-serif;
+
+  /* Nomes antigos das páginas, apontando para os tokens. Permitem trocar a
+     paleta sem reescrever cada página; somem conforme cada tela for refeita. */
+  --bg: var(--color-bg);
+  --bg-elevated: var(--color-surface);
+  --text: var(--color-ink);
+  --text-muted: var(--color-muted);
+  --accent: var(--color-accent);
+  --border: var(--color-line);
+  --surface: var(--color-surface);
+  --surface-hover: var(--color-surface-2);
+  --ink: var(--color-ink);
+  --muted: var(--color-muted);
+  --accent-soft: var(--color-accent-soft);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #f3f3f7;
+  --color-panel: #ffffff;
+  --color-surface: #ececf2;
+  --color-surface-2: #e1e1ea;
+  --color-line: #d3d3de;
+  --color-ink: #16161d;
+  --color-muted: #5a5a6b;
+  --color-accent: #cf1b41;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: rgba(207, 27, 65, 0.12);
+}

@@ -1,20 +1,10 @@
 /* Estilo base dos painéis flutuantes (favoritos e histórico). Carregado pelas
    páginas dos painéis; cada página só acrescenta o próprio conteúdo. */
-:root {
-  --bg: #131316;
-  --surface: #1c1c1f;
-  --surface-hover: #232327;
-  --ink: #e8e8ea;
-  --muted: #8b8b93;
-  --accent: #7c5cff;
-  --accent-soft: rgba(124, 92, 255, 0.16);
-  --border: #29292e;
-}
 * { box-sizing: border-box; }
 
 /* Contorno pra separar o painel do conteúdo da página atrás dele. Na tag html
    (não no body, que só cresce até a altura do conteúdo) pra ficar colado nas
-   bordas reais do retângulo da BrowserView. --hl-* vira accent quando o cursor
+   bordas reais do retângulo da view. --hl-* vira accent quando o cursor
    está na zona de redimensionamento daquela borda (ver panel-frame.js). */
 html {
   --hl-n: transparent;
@@ -36,7 +26,7 @@ html {
 html:hover { --scrollbar-thumb: #4b4b53; }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--color-panel);
   color: var(--ink);
   font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
