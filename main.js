@@ -652,6 +652,8 @@ function closeTab(id) {
   const idx = tabs.findIndex((t) => t.id === id);
   if (idx === -1) return;
   const [tab] = tabs.splice(idx, 1);
+  // A janela de impressão imprime esta aba; sem ela, "Salvar" falharia em silêncio.
+  if (tab === printTab) printWindow?.close();
   if (tab.view) {
     mainWindow.removeBrowserView(tab.view);
     tab.view.webContents.destroy();
@@ -997,6 +999,8 @@ function smoothFindScroll(webContents, [fromX, fromY]) {
 
 async function findWithSmoothScroll(tab, text, options) {
   tab.findScrollFrom = await readScroll(tab.view.webContents);
+  // A aba pode ter sido fechada ou descartada enquanto a posição era lida.
+  if (!tab.view || tab.view.webContents.isDestroyed()) return;
   tab.view.webContents.findInPage(text, options);
 }
 
