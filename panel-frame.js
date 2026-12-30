@@ -5,6 +5,11 @@
 const header = document.getElementById('panel-header');
 const closeBtn = document.getElementById('panel-close');
 
+// Primeira abertura: a view é criada junto com o pedido de abrir, então o
+// carregamento já é a entrada. As seguintes são disparadas pelo processo
+// principal (overlay-panel.js), que reaproveita a mesma página.
+document.documentElement.classList.add('panel-entering');
+
 closeBtn.addEventListener('click', () => window.panelAPI.close());
 
 // Botão de voltar, só nos painéis abertos a partir de outro (hoje, as
