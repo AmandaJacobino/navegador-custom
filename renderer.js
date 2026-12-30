@@ -230,3 +230,34 @@ findCloseBtn.addEventListener('click', hideOverlays);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideOverlays();
 });
+
+// --- Barra lateral: atalhos dos painéis ---
+const rail = document.getElementById('rail');
+const railButtons = Array.from(rail.querySelectorAll('.rail-btn'));
+
+// Cada botão alterna o painel dele (abre, ou fecha se já estiver aberto) e
+// mostra se ele está aberto.
+railButtons.forEach((btn) => {
+  btn.addEventListener('click', () => window.browserAPI.togglePanel(btn.dataset.panel));
+});
+window.browserAPI.onPanelsState((state) => {
+  railButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(!!state[btn.dataset.panel])));
+});
+
+// Uma parada de Tab só para a barra, com setas entre os botões. O atributo
+// `focusgroup` faz isso nativamente, mas só a partir do Chromium 150 e o
+// Electron 31 empacota o 126, então a navegação é feita aqui.
+railButtons.forEach((btn, i) => { btn.tabIndex = i === 0 ? 0 : -1; });
+rail.addEventListener('focusin', (e) => {
+  if (!railButtons.includes(e.target)) return;
+  railButtons.forEach((btn) => { btn.tabIndex = btn === e.target ? 0 : -1; });
+});
+rail.addEventListener('keydown', (e) => {
+  const current = railButtons.indexOf(document.activeElement);
+  if (current === -1) return;
+  const last = railButtons.length - 1;
+  const target = { ArrowDown: current === last ? 0 : current + 1, ArrowUp: current === 0 ? last : current - 1, Home: 0, End: last }[e.key];
+  if (target === undefined) return;
+  e.preventDefault();
+  railButtons[target].focus();
+});

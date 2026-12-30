@@ -14,7 +14,10 @@ function clamp(value, lo, hi) {
 // arrastar e redimensionar são feitos aqui: o processo principal consulta a
 // posição do cursor na tela periodicamente, o que funciona mesmo quando o
 // cursor sai da área da própria view.
-function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize, onKeyDown }) {
+//
+// getLeftInset: largura da barra lateral à esquerda, que o painel não cobre.
+// onOpenChange(aberto): avisa a janela principal pra marcar o botão do painel.
+function createOverlayPanel({ getWindow, getUiHeight, getLeftInset = () => 0, onOpenChange, preload, page, defaultSize, onKeyDown }) {
   let view = null;
   let open = false;
   let moved = false; // já foi arrastado ou redimensionado? então não recentraliza mais
@@ -47,10 +50,12 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     const win = getWindow();
     if (!open || !win) return;
     const uiHeight = getUiHeight();
+    const inset = getLeftInset();
     const content = win.getContentBounds();
     if (!moved) {
       const { width, height } = defaultSize(content, uiHeight);
-      const x = Math.max(0, Math.round((content.width - width) / 2));
+      // Centraliza na área à direita da barra lateral, não na janela toda.
+      const x = inset + Math.max(0, Math.round((content.width - inset - width) / 2));
       const y = uiHeight + Math.max(0, Math.round((content.height - uiHeight - height) / 2));
       view.setBounds({ x, y, width, height });
       return;
@@ -58,7 +63,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     // Já foi movido pelo usuário: só reencaixa se uma redução de janela
     // deixou o painel total ou parcialmente pra fora.
     const current = view.getBounds();
-    const x = clamp(current.x, 0, content.width - current.width);
+    const x = clamp(current.x, inset, content.width - current.width);
     const y = clamp(current.y, uiHeight, content.height - current.height);
     if (x !== current.x || y !== current.y) view.setBounds({ ...current, x, y });
   }
@@ -71,6 +76,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
       win.contentView.addChildView(v);
       open = true;
       layout();
+      onOpenChange?.(true);
       // Removing a view doesn't make its document hidden, so panels
       // that poll learn about open/close from this event instead.
       v.webContents.send('panel:visibility', true);
@@ -85,6 +91,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     open = false;
     win.contentView.removeChildView(view);
     view.webContents.send('panel:visibility', false);
+    onOpenChange?.(false);
   }
 
   function startDrag() {
@@ -106,7 +113,7 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     const { width, height } = drag.bounds;
     const content = win.getContentBounds();
     const uiHeight = getUiHeight();
-    const x = clamp(drag.bounds.x + dx, 0, content.width - width);
+    const x = clamp(drag.bounds.x + dx, getLeftInset(), content.width - width);
     const y = clamp(drag.bounds.y + dy, uiHeight, content.height - height);
     view.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
   }
@@ -133,11 +140,12 @@ function createOverlayPanel({ getWindow, getUiHeight, preload, page, defaultSize
     const dy = now.y - cursor.y;
     const content = win.getContentBounds();
     const uiHeight = getUiHeight();
+    const inset = getLeftInset();
     let left = bounds.x;
     let top = bounds.y;
     let right = bounds.x + bounds.width;
     let bottom = bounds.y + bounds.height;
-    if (edge.includes('w')) left = clamp(bounds.x + dx, 0, right - MIN_WIDTH);
+    if (edge.includes('w')) left = clamp(bounds.x + dx, inset, right - MIN_WIDTH);
     if (edge.includes('e')) right = clamp(right + dx, left + MIN_WIDTH, content.width);
     if (edge.includes('n')) top = clamp(bounds.y + dy, uiHeight, bottom - MIN_HEIGHT);
     if (edge.includes('s')) bottom = clamp(bottom + dy, top + MIN_HEIGHT, content.height);

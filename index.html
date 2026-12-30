@@ -48,6 +48,73 @@
   .icon-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
   .icon-btn:disabled { opacity: 0.35; cursor: default; }
 
+  /* Janela: barra lateral fixa à esquerda e, ao lado, abas, endereço e página.
+     A largura de #rail precisa bater com SIDEBAR_WIDTH em main.js. */
+  #app { display: flex; height: 100%; }
+  #main-col { flex: 1; min-width: 0; }
+
+  #rail {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 60px;
+    padding: 14px 0;
+    background: var(--color-panel);
+    border-right: 1px solid var(--color-line);
+  }
+  #rail-mark {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+    background: var(--color-accent);
+    box-shadow: 0 0 18px var(--color-accent);
+    transform: rotate(45deg) scale(0.72);
+  }
+
+  .rail-btn {
+    -webkit-app-region: no-drag;
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-inline-size: 40px;
+    min-block-size: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--color-muted);
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rail-btn { transition: background-color 120ms ease-out, color 120ms ease-out, scale 120ms ease-out; }
+  }
+  @media (hover: hover) {
+    .rail-btn:hover { background: var(--color-surface-2); color: var(--color-ink); }
+  }
+  .rail-btn:active { scale: 0.94; }
+  .rail-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  /* Painel aberto: fundo e cor de destaque, mais a barra na borda da janela,
+     então o estado não depende só da cor. */
+  .rail-btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
+  .rail-btn[aria-pressed="true"]::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: 8px;
+    width: 3px;
+    height: 24px;
+    border-radius: 2px;
+    background: var(--color-accent);
+    box-shadow: 0 0 10px var(--color-accent);
+  }
+  @media (forced-colors: active) {
+    .rail-btn[aria-pressed="true"] { outline: 2px solid Highlight; }
+  }
+
   #tabbar {
     display: flex;
     align-items: stretch;
@@ -222,33 +289,47 @@
 </head>
 <body>
 
-  <div id="tabbar">
-    <!-- abas inseridas dinamicamente via renderer.js -->
-    <button id="new-tab-btn" class="icon-btn" title="Nova aba" aria-label="Nova aba"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-  </div>
+  <div id="app">
+    <!-- Atalhos dos painéis. Uma barra de ferramentas vertical: uma parada de Tab só,
+         setas movem entre os botões (ver renderer.js). -->
+    <div id="rail" role="toolbar" aria-label="Painéis" aria-orientation="vertical">
+      <div id="rail-mark" aria-hidden="true"></div>
+      <button type="button" class="rail-btn" data-panel="bookmarks" title="Favoritos (Ctrl+B)" aria-label="Favoritos" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
+      <button type="button" class="rail-btn" data-panel="history" title="Histórico (Ctrl+H)" aria-label="Histórico" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+      <button type="button" class="rail-btn" data-panel="downloads" title="Downloads (Ctrl+D)" aria-label="Downloads" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      <button type="button" class="rail-btn" data-panel="memory" title="Consumo de memória" aria-label="Consumo de memória" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l2-6 4 11 2-5h6"/></svg></button>
+    </div>
 
-  <div id="toolbar">
-    <button id="btn-back" class="icon-btn" title="Voltar" aria-label="Voltar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button id="btn-forward" class="icon-btn" title="Avançar" aria-label="Avançar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    <button id="btn-reload" class="icon-btn" title="Recarregar" aria-label="Recarregar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></button>
-    <input id="address" type="text" placeholder="Buscar ou digitar um endereço" />
-    <button id="btn-bookmark" class="icon-btn" title="Favoritos" aria-label="Favoritos" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
-    <button id="btn-menu" class="icon-btn" title="Menu" aria-label="Menu" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-  </div>
+    <div id="main-col">
+      <div id="tabbar">
+        <!-- abas inseridas dinamicamente via renderer.js -->
+        <button id="new-tab-btn" class="icon-btn" title="Nova aba" aria-label="Nova aba"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
 
-  <div id="findbar" class="hidden">
-    <input id="find-input" type="text" placeholder="Buscar na página" aria-label="Buscar na página" />
-    <output id="find-count" role="status" aria-live="polite"></output>
-    <button id="find-prev" title="Anterior (Shift+Enter)" aria-label="Ocorrência anterior" disabled>
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>
-    </button>
-    <button id="find-next" title="Próximo (Enter)" aria-label="Próxima ocorrência" disabled>
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
-    </button>
-    <span class="find-divider" aria-hidden="true"></span>
-    <button id="find-close" title="Fechar (Esc)" aria-label="Fechar busca">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
-    </button>
+      <div id="toolbar">
+        <button id="btn-back" class="icon-btn" title="Voltar" aria-label="Voltar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button id="btn-forward" class="icon-btn" title="Avançar" aria-label="Avançar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button id="btn-reload" class="icon-btn" title="Recarregar" aria-label="Recarregar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></button>
+        <input id="address" type="text" placeholder="Buscar ou digitar um endereço" />
+        <button id="btn-bookmark" class="icon-btn" title="Favoritos" aria-label="Favoritos" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
+        <button id="btn-menu" class="icon-btn" title="Menu" aria-label="Menu" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      </div>
+
+      <div id="findbar" class="hidden">
+        <input id="find-input" type="text" placeholder="Buscar na página" aria-label="Buscar na página" />
+        <output id="find-count" role="status" aria-live="polite"></output>
+        <button id="find-prev" title="Anterior (Shift+Enter)" aria-label="Ocorrência anterior" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>
+        </button>
+        <button id="find-next" title="Próximo (Enter)" aria-label="Próxima ocorrência" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <span class="find-divider" aria-hidden="true"></span>
+        <button id="find-close" title="Fechar (Esc)" aria-label="Fechar busca">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+        </button>
+      </div>
+    </div>
   </div>
 
   <script src="renderer.js"></script>

@@ -31,9 +31,11 @@ let tabDiscardTimer = null;
 // Altura da barra de UI (abas + endereço) em pixels.
 // As páginas web (WebContentsView) começam abaixo dessa altura.
 const UI_HEIGHT = 84;
+// Largura da barra lateral à esquerda, em pixels. Precisa bater com a largura
+// de #rail em index.html. As páginas e os painéis começam depois dela.
+const SIDEBAR_WIDTH = 60;
 
 let mainWindow;
-let downloadsWindow = null; // janela independente de downloads (Ctrl+D)
 let bookmarkMenuView = null; // WebContentsView de overlay do dropdown da estrela
 let bookmarkMenuOpen = false;
 let printWindow = null;     // janela independente de impressão (Ctrl+P)
@@ -57,9 +59,11 @@ function getActiveTab() {
   return tabs.find((t) => t.id === activeTabId);
 }
 
+// Manda a lista ao painel de downloads mesmo fechado, pra ele reabrir já em dia.
 function sendDownloadsUpdate() {
-  if (downloadsWindow && !downloadsWindow.isDestroyed()) {
-    downloadsWindow.webContents.send('downloads:update', downloads);
+  const view = downloadsPanel.getView();
+  if (view && !view.webContents.isDestroyed()) {
+    view.webContents.send('downloads:update', downloads);
   }
 }
 
@@ -107,39 +111,36 @@ function closeOnCtrlW(win) {
 const historyPanel = createOverlayPanel({
   getWindow: () => mainWindow,
   getUiHeight: () => UI_HEIGHT,
+  getLeftInset: () => SIDEBAR_WIDTH,
+  onOpenChange: () => sendPanelsState(),
   preload: HISTORY_PRELOAD,
   page: 'history.html',
   defaultSize: (content, uiHeight) => ({ width: 480, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
 });
 
-function openHistoryPanel() {
-  bookmarksPanel.close();
-  memoryPanel.close();
-  historyPanel.open();
+// Abrir um painel fecha os outros: só um fica aberto por vez.
+function openPanelExclusive(name) {
+  Object.entries(PANELS).forEach(([other, panel]) => { if (other !== name) panel.close(); });
+  PANELS[name].open();
 }
 
-// Janela independente de downloads (issue #6, Ctrl+D). Separada da janela
-// principal porque downloads não fazem parte da navegação por abas.
-function openDownloadsWindow() {
-  if (downloadsWindow && !downloadsWindow.isDestroyed()) {
-    downloadsWindow.focus();
-    return;
-  }
-  downloadsWindow = new BrowserWindow({
-    width: 480,
-    height: 600,
-    title: 'Downloads',
-    backgroundColor: themeManager.getWindowBackground(),
-    webPreferences: {
-      preload: DOWNLOADS_PRELOAD,
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-  downloadsWindow.setMenuBarVisibility(false);
-  downloadsWindow.loadFile('downloads.html');
-  closeOnCtrlW(downloadsWindow);
-  downloadsWindow.on('closed', () => { downloadsWindow = null; });
+function openHistoryPanel() {
+  openPanelExclusive('history');
+}
+
+// Downloads (issue #6, Ctrl+D) como painel overlay, igual aos outros.
+const downloadsPanel = createOverlayPanel({
+  getWindow: () => mainWindow,
+  getUiHeight: () => UI_HEIGHT,
+  getLeftInset: () => SIDEBAR_WIDTH,
+  onOpenChange: () => sendPanelsState(),
+  preload: DOWNLOADS_PRELOAD,
+  page: 'downloads.html',
+  defaultSize: (content, uiHeight) => ({ width: 480, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
+});
+
+function openDownloadsPanel() {
+  openPanelExclusive('downloads');
 }
 
 // Gerenciador de favoritos (issue #9, Ctrl+B) como painel overlay preso à
@@ -147,6 +148,8 @@ function openDownloadsWindow() {
 const bookmarksPanel = createOverlayPanel({
   getWindow: () => mainWindow,
   getUiHeight: () => UI_HEIGHT,
+  getLeftInset: () => SIDEBAR_WIDTH,
+  onOpenChange: () => sendPanelsState(),
   preload: BOOKMARKS_PRELOAD,
   page: 'bookmarks.html',
   defaultSize: (content, uiHeight) => ({ width: 560, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
@@ -159,27 +162,35 @@ const bookmarksPanel = createOverlayPanel({
 });
 
 function openBookmarksManager() {
-  historyPanel.close();
-  memoryPanel.close();
-  bookmarksPanel.open();
+  openPanelExclusive('bookmarks');
 }
 
 // Consumo de memória (issue #13), aberto pelo menu do navegador.
 const memoryPanel = createOverlayPanel({
   getWindow: () => mainWindow,
   getUiHeight: () => UI_HEIGHT,
+  getLeftInset: () => SIDEBAR_WIDTH,
+  onOpenChange: () => sendPanelsState(),
   preload: MEMORY_PRELOAD,
   page: 'memory.html',
   defaultSize: (content, uiHeight) => ({ width: 640, height: Math.min(600, Math.max(200, content.height - uiHeight - 32)) }),
 });
 
 function openMemoryPanel() {
-  bookmarksPanel.close();
-  historyPanel.close();
-  memoryPanel.open();
+  openPanelExclusive('memory');
 }
 
-const PANELS = { bookmarks: bookmarksPanel, history: historyPanel, memory: memoryPanel };
+const PANELS = { bookmarks: bookmarksPanel, history: historyPanel, memory: memoryPanel, downloads: downloadsPanel };
+
+// Avisa a janela principal quais painéis estão abertos, pra barra lateral
+// marcar o botão certo (também quando o painel abre por atalho ou pelo menu).
+function sendPanelsState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(
+    'panels:state',
+    Object.fromEntries(Object.entries(PANELS).map(([name, panel]) => [name, panel.isOpen()])),
+  );
+}
 
 const BOOKMARK_MENU_WIDTH = 220;
 
@@ -459,9 +470,9 @@ function layoutActiveView() {
   const bounds = mainWindow.getContentBounds();
   const top = UI_HEIGHT + overlayReserved;
   tab.view.setBounds({
-    x: 0,
+    x: SIDEBAR_WIDTH,
     y: top,
-    width: bounds.width,
+    width: Math.max(bounds.width - SIDEBAR_WIDTH, 0),
     height: Math.max(bounds.height - top, 0),
   });
 }
@@ -675,7 +686,7 @@ function handleShortcut(input) {
   }
   if ((ctrl && key === 'r') || key === 'f5') { if (tab) tab.view.webContents.reload(); return true; }
   if (ctrl && key === 'h') { openHistoryPanel(); return true; }
-  if (ctrl && key === 'd') { openDownloadsWindow(); return true; }
+  if (ctrl && key === 'd') { openDownloadsPanel(); return true; }
   if (ctrl && key === 'b') { openBookmarksManager(); return true; }
   if (ctrl && key === 'f') { mainWindow.webContents.send('ui:toggle-findbar'); return true; }
   if (ctrl && key === 's') {
@@ -691,7 +702,7 @@ function handleShortcut(input) {
           return tab.view.webContents.savePage(filePath, 'HTMLComplete').then(() => {
             downloads.unshift({ filename: path.basename(filePath), path: filePath, url: tab.url, state: 'completed', startedAt: Date.now() });
             sendDownloadsUpdate();
-            openDownloadsWindow();
+            openDownloadsPanel();
           });
         })
         .catch((err) => console.error('Ctrl+S savePage failed:', err));
@@ -822,6 +833,13 @@ ipcMain.handle('bookmarks:toggleCurrent', () => {
   else addBookmark(tab);
 });
 ipcMain.handle('bookmarks:openManage', () => openBookmarksManager());
+// Botão do painel na barra lateral: abre, ou fecha se já estiver aberto.
+// Só aceita os nomes conhecidos (Object.hasOwn evita chaves como 'constructor').
+ipcMain.handle('panels:toggle', (_e, name) => {
+  if (!Object.hasOwn(PANELS, name)) return;
+  if (PANELS[name].isOpen()) PANELS[name].close();
+  else openPanelExclusive(name);
+});
 ipcMain.handle('panel:close', (_e, name) => PANELS[name]?.close());
 ipcMain.handle('panel:dragStart', (_e, name) => PANELS[name]?.startDrag());
 ipcMain.handle('panel:resizeStart', (_e, name, edge) => PANELS[name]?.startResize(edge));
@@ -927,7 +945,7 @@ ipcMain.handle('print:submit', async (_e, outputPath) => {
     downloads.unshift({ filename: path.basename(outputPath), path: outputPath, url: tab.url, state: 'completed', startedAt: Date.now() });
     sendDownloadsUpdate();
     printWindow?.close();
-    openDownloadsWindow();
+    openDownloadsPanel();
   } catch (err) {
     console.error('Ctrl+P printToPDF failed:', err);
   }

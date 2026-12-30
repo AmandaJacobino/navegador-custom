@@ -4,25 +4,13 @@
 <meta charset="UTF-8">
 <title>Downloads</title>
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="panel-frame.css">
 <style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--color-bg);
-    color: var(--color-ink);
-    font-family: var(--font-body);
-  }
-  h1 {
-    margin: 0;
-    padding: 20px 20px 0 20px;
-    font: 600 17px/1 var(--font-title);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
+  #panel-header { margin-bottom: 12px; }
   #list {
     list-style: none;
     margin: 0;
-    padding: 14px 12px;
+    padding: 0 12px 12px 12px;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -70,9 +58,13 @@
 </style>
 </head>
 <body>
-  <h1>Downloads</h1>
+  <div id="panel-header">
+    <h1>Downloads</h1>
+    <button type="button" id="panel-close" title="Fechar (Ctrl+W)" aria-label="Fechar painel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
   <ul id="list"></ul>
   <div id="empty" hidden>Nenhum download ainda.</div>
+  <script src="panel-frame.js"></script>
   <script src="downloads-renderer.js"></script>
 </body>
 </html>

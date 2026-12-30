@@ -27,4 +27,6 @@ contextBridge.exposeInMainWorld('browserAPI', {
   openAppMenu: (anchorRect) => ipcRenderer.invoke('appMenu:open', anchorRect),
   onAppMenuState: (callback) => ipcRenderer.on('app-menu:state', (_e, open) => callback(open)),
   endPanelDrag: () => ipcRenderer.invoke('panel:dragEnd'),
+  togglePanel: (name) => ipcRenderer.invoke('panels:toggle', name),
+  onPanelsState: (callback) => ipcRenderer.on('panels:state', (_e, state) => callback(state)),
 });
