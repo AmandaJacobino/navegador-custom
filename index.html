@@ -64,6 +64,7 @@
     background: var(--color-panel);
     border-right: 1px solid var(--color-line);
   }
+  #rail-spacer { flex: 1; }
   #rail-mark {
     flex: none;
     width: 28px;
@@ -298,6 +299,8 @@
       <button type="button" class="rail-btn" data-panel="history" title="Histórico (Ctrl+H)" aria-label="Histórico" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button type="button" class="rail-btn" data-panel="downloads" title="Downloads (Ctrl+D)" aria-label="Downloads" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
       <button type="button" class="rail-btn" data-panel="memory" title="Consumo de memória" aria-label="Consumo de memória" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l2-6 4 11 2-5h6"/></svg></button>
+      <div id="rail-spacer" aria-hidden="true"></div>
+      <button type="button" class="rail-btn" data-panel="settings" title="Configurações" aria-label="Configurações" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     </div>
 
     <div id="main-col">

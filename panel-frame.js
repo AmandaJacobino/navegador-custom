@@ -6,8 +6,35 @@ const header = document.getElementById('panel-header');
 const closeBtn = document.getElementById('panel-close');
 
 closeBtn.addEventListener('click', () => window.panelAPI.close());
+
+// Botão de voltar, só nos painéis abertos a partir de outro (hoje, as
+// Configurações): o processo principal diz de onde veio, e sem origem o botão
+// fica escondido. Só os painéis cujo preload expõe getOrigin têm esse botão.
+const ORIGIN_LABELS = { settings: 'Configurações' };
+if (window.panelAPI.getOrigin) {
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.id = 'panel-back';
+  backBtn.hidden = true;
+  backBtn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span></span>';
+  header.prepend(backBtn);
+  const showOrigin = (from) => {
+    const label = ORIGIN_LABELS[from];
+    backBtn.hidden = !label;
+    // Com o botão de voltar o título sai da vista (ver .has-back em panel-frame.css).
+    header.classList.toggle('has-back', !!label);
+    if (!label) return;
+    backBtn.querySelector('span').textContent = label;
+    backBtn.setAttribute('aria-label', `Voltar para ${label}`);
+    backBtn.title = `Voltar para ${label}`;
+  };
+  backBtn.addEventListener('click', () => window.panelAPI.back());
+  window.panelAPI.onOrigin(showOrigin);
+  window.panelAPI.getOrigin().then(showOrigin);
+}
+
 header.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || e.target.closest('#panel-close')) return;
+  if (e.button !== 0 || e.target.closest('#panel-close, #panel-back')) return;
   window.panelAPI.startDrag();
 });
 

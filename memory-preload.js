@@ -13,4 +13,8 @@ contextBridge.exposeInMainWorld('panelAPI', {
   startDrag: () => ipcRenderer.invoke('panel:dragStart', 'memory'),
   endDrag: () => ipcRenderer.invoke('panel:dragEnd'),
   startResize: (edge) => ipcRenderer.invoke('panel:resizeStart', 'memory', edge),
+  // Painel aberto a partir de outro (as Configurações): mostra o botão de voltar.
+  getOrigin: () => ipcRenderer.invoke('panel:getOrigin', 'memory'),
+  onOrigin: (callback) => ipcRenderer.on('panel:origin', (_e, from) => callback(from)),
+  back: () => ipcRenderer.invoke('panel:back', 'memory'),
 });
