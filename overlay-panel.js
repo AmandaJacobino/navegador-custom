@@ -46,6 +46,17 @@ function createOverlayPanel({ getWindow, getUiHeight, getLeftInset = () => 0, on
     return view;
   }
 
+  // Reaplica html.panel-entering pra animação de entrada (panel-frame.css) rodar
+  // de novo numa página já carregada. Uma página ainda carregando anima sozinha
+  // (panel-frame.js), então é pulada aqui.
+  function replayEntrance(v) {
+    if (v.webContents.isLoading()) return;
+    v.webContents.executeJavaScript(
+      `(() => { const c = document.documentElement.classList;
+        c.remove('panel-entering'); void document.documentElement.offsetWidth; c.add('panel-entering'); })()`,
+    ).catch(() => {});
+  }
+
   function layout() {
     const win = getWindow();
     if (!open || !win) return;
@@ -76,6 +87,7 @@ function createOverlayPanel({ getWindow, getUiHeight, getLeftInset = () => 0, on
       win.contentView.addChildView(v);
       open = true;
       layout();
+      replayEntrance(v);
       onOpenChange?.(true);
       // Removing a view doesn't make its document hidden, so panels
       // that poll learn about open/close from this event instead.

@@ -128,11 +128,6 @@
   .row.discarded .bar-track { display: none; }
 
   @media (prefers-reduced-motion: no-preference) {
-    @keyframes section-in {
-      from { opacity: 0; translate: 0 8px; }
-      to { opacity: 1; translate: 0 0; }
-    }
-    .reveal { animation: section-in 420ms ease-out both; animation-delay: calc(var(--i, 0) * 70ms); }
     .bar { transition: width 400ms ease-out; }
 
     .row { transition: opacity 300ms ease-out, translate 300ms ease-out; }
