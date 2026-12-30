@@ -237,12 +237,41 @@ const railButtons = Array.from(rail.querySelectorAll('.rail-btn'));
 
 // Cada botão alterna o painel dele (abre, ou fecha se já estiver aberto) e
 // mostra se ele está aberto.
-railButtons.forEach((btn) => {
+const panelButtons = railButtons.filter((btn) => btn.dataset.panel);
+panelButtons.forEach((btn) => {
   btn.addEventListener('click', () => window.browserAPI.togglePanel(btn.dataset.panel));
 });
 window.browserAPI.onPanelsState((state) => {
-  railButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(!!state[btn.dataset.panel])));
+  panelButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(!!state[btn.dataset.panel])));
 });
+
+// Botão do tema, no pé da barra: alterna entre claro e escuro. O ícone mostra o
+// tema em uso (sol = claro, lua = escuro) e o clique fixa o outro. Enquanto nada
+// foi escolhido o navegador segue o tema do sistema, e o ícone mostra qual é. O
+// nome acessível e a dica dizem o mesmo em texto, e uma região viva anuncia a
+// mudança.
+const themeToggle = document.getElementById('theme-toggle');
+const themeLive = document.getElementById('theme-live');
+let appliedTheme = 'dark';
+let themeAnnounce = false; // só anuncia mudanças feitas por clique, não a carga inicial
+function renderThemeToggle(state) {
+  appliedTheme = state.theme;
+  themeToggle.querySelectorAll('.icon').forEach((icon) => icon.toggleAttribute('hidden', icon.dataset.mode !== state.theme));
+  const name = state.theme === 'light' ? 'claro' : 'escuro';
+  const other = state.theme === 'light' ? 'escuro' : 'claro';
+  const label = `Tema ${name}${state.mode === 'system' ? ' (seguindo o sistema)' : ''}`;
+  themeToggle.setAttribute('aria-label', `${label}. Mudar para ${other}`);
+  themeToggle.title = `${label} — clique para mudar para ${other}`;
+  if (themeAnnounce) themeLive.textContent = label;
+}
+themeToggle.addEventListener('click', () => {
+  themeAnnounce = true;
+  // Se o processo principal recusar a escolha, volta a mostrar a que vale.
+  window.browserAPI.setThemeMode(appliedTheme === 'dark' ? 'light' : 'dark')
+    .catch(() => window.browserAPI.getTheme().then(renderThemeToggle));
+});
+window.browserAPI.onThemeUpdate(renderThemeToggle);
+window.browserAPI.getTheme().then(renderThemeToggle);
 
 // Uma parada de Tab só para a barra, com setas entre os botões. O atributo
 // `focusgroup` faz isso nativamente, mas só a partir do Chromium 150 e o
