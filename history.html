@@ -140,7 +140,7 @@
     <h1>Histórico</h1>
     <button type="button" id="panel-close" title="Fechar (Ctrl+W)" aria-label="Fechar painel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
-  <div id="toolbar">
+  <div id="toolbar" class="reveal" style="--i: 0">
     <input id="search" type="search" placeholder="Buscar por título ou URL" autocomplete="off">
     <div id="filters">
       <button data-range="today" aria-pressed="true">Hoje</button>
@@ -151,8 +151,8 @@
     </div>
     <button id="clear-all">Limpar tudo</button>
   </div>
-  <ul id="list"></ul>
-  <div id="empty" hidden>Nenhum item encontrado.</div>
+  <ul id="list" class="reveal" style="--i: 1"></ul>
+  <div id="empty" class="reveal" style="--i: 1" hidden>Nenhum item encontrado.</div>
   <script src="panel-frame.js"></script>
   <script src="history-renderer.js"></script>
 </body>
