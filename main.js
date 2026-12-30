@@ -166,10 +166,10 @@ const settingsPanel = createOverlayPanel({
   defaultSize: (content, uiHeight) => ({ width: 520, height: Math.min(560, Math.max(200, content.height - uiHeight - 32)) }),
 });
 
-// Manda o tema ao painel de configurações (aberto ou não), que o mostra.
+// Manda o tema à janela principal, onde o botão da barra lateral o mostra.
 function sendThemeState() {
-  const view = settingsPanel.getView();
-  if (view && !view.webContents.isDestroyed()) view.webContents.send('theme:update', themeManager.getState());
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('theme:update', themeManager.getState());
 }
 
 // Gerenciador de favoritos (issue #9, Ctrl+B) como painel overlay preso à

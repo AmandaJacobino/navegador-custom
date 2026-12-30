@@ -29,4 +29,7 @@ contextBridge.exposeInMainWorld('browserAPI', {
   endPanelDrag: () => ipcRenderer.invoke('panel:dragEnd'),
   togglePanel: (name) => ipcRenderer.invoke('panels:toggle', name),
   onPanelsState: (callback) => ipcRenderer.on('panels:state', (_e, state) => callback(state)),
+  getTheme: () => ipcRenderer.invoke('theme:get'),
+  setThemeMode: (mode) => ipcRenderer.invoke('theme:setMode', mode),
+  onThemeUpdate: (callback) => ipcRenderer.on('theme:update', (_e, state) => callback(state)),
 });
