@@ -81,12 +81,17 @@ test('sanitize falls back to defaults for anything unexpected', () => {
 
 test('defaults to following the system with the theme accent', () => {
   const { manager } = setup({ systemDark: false });
-  expect(manager.getState()).toEqual({ mode: 'system', accent: null, theme: 'light' });
+  expect(manager.getState()).toEqual({ mode: 'system', accent: null, theme: 'light', system: 'light' });
 });
 
 test('a saved preference is restored', () => {
   const { manager } = setup({ saved: { mode: 'dark', accent: '#00ff88' }, systemDark: false });
-  expect(manager.getState()).toEqual({ mode: 'dark', accent: '#00ff88', theme: 'dark' });
+  expect(manager.getState()).toEqual({ mode: 'dark', accent: '#00ff88', theme: 'dark', system: 'light' });
+});
+
+test('getState reports the system theme apart from the applied one', () => {
+  const { manager } = setup({ saved: { mode: 'light' }, systemDark: true });
+  expect(manager.getState()).toMatchObject({ mode: 'light', theme: 'light', system: 'dark' });
 });
 
 test('setMode persists the choice and rejects unknown modes', () => {

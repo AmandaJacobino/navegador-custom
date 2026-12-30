@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Configurações</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="panel-frame.css">
+<style>
+  #panel-header { margin-bottom: 4px; }
+  main { padding: 0 20px 20px 20px; }
+
+  .group-title {
+    margin: 18px 0 10px 0;
+    color: var(--color-muted);
+    font: 600 11.5px/1.2 var(--font-title);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .setting-name { display: block; font-size: 13.5px; }
+  .setting-hint { display: block; margin-top: 2px; color: var(--color-muted); font-size: 12px; }
+
+  /* Escolha do tema: três opções lado a lado. Cada <input type="radio"> cobre o
+     próprio rótulo, invisível, e continua sendo o controle de verdade: o teclado
+     (setas), o foco e o leitor de tela são os do grupo de rádios nativo. */
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    margin-top: 12px;
+    padding: 4px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius);
+  }
+  .segmented label {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    min-block-size: 40px;
+    padding: 4px 8px;
+    border-radius: calc(var(--radius) - 3px);
+    color: var(--color-muted);
+    font-size: 13px;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+  .segmented input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .segmented .current { display: block; font-size: 11px; opacity: 0.85; }
+  .segmented label:hover { background: var(--color-surface-2); color: var(--color-ink); }
+  /* Opção escolhida: fundo de destaque, texto em negrito e um contorno, então não
+     depende só da cor. */
+  .segmented label:has(input:checked) {
+    background: var(--color-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+  .segmented label:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  @media (forced-colors: active) {
+    .segmented label:has(input:checked) { outline: 2px solid Highlight; }
+  }
+  @media (prefers-reduced-motion: reduce) { .segmented label { transition: none; } }
+
+  /* Atalhos para os outros painéis */
+  #panel-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .link-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-block-size: 44px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 120ms ease-out;
+  }
+  .link-row .tile {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--color-line);
+    border-radius: calc(var(--radius) - 3px);
+    background: var(--color-surface-2);
+    color: var(--color-muted);
+  }
+  .link-row .label { flex: 1; min-width: 0; }
+  .link-row .chevron { color: var(--color-muted); }
+  .link-row:hover { background: var(--color-surface-2); }
+  .link-row:hover .tile { color: var(--color-ink); }
+  .link-row:active { background: var(--color-line); }
+  .link-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  @media (prefers-reduced-motion: reduce) { .link-row { transition: none; } }
+</style>
+</head>
+<body>
+  <div id="panel-header">
+    <h1>Configurações</h1>
+    <button type="button" id="panel-close" title="Fechar (Ctrl+W)" aria-label="Fechar painel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <main>
+    <section aria-labelledby="appearance-title">
+      <h2 class="group-title" id="appearance-title">Aparência</h2>
+      <div role="radiogroup" aria-labelledby="theme-name" aria-describedby="theme-hint">
+        <span class="setting-name" id="theme-name">Tema</span>
+        <span class="setting-hint" id="theme-hint">Por padrão o navegador segue o tema do sistema.</span>
+        <div class="segmented">
+          <label><input type="radio" name="theme" value="system"><span>Sistema</span><span class="current">agora: <span id="system-now"></span></span></label>
+          <label><input type="radio" name="theme" value="light"><span>Claro</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>Escuro</span></label>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="panels-title">
+      <h2 class="group-title" id="panels-title">Painéis</h2>
+      <ul id="panel-links">
+        <li><button type="button" class="link-row" data-panel="history"><span class="tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="label">Histórico</span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></li>
+        <li><button type="button" class="link-row" data-panel="downloads"><span class="tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></span><span class="label">Downloads</span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></li>
+        <li><button type="button" class="link-row" data-panel="memory"><span class="tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 13h4l2-6 4 11 2-5h6"/></svg></span><span class="label">Consumo de memória</span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="panel-frame.js"></script>
+  <script src="settings-renderer.js"></script>
+</body>
+</html>

@@ -15,6 +15,7 @@ const BOOKMARKS_PRELOAD = path.join(__dirname, 'bookmarks-preload.js');
 const BOOKMARK_MENU_PRELOAD = path.join(__dirname, 'bookmark-menu-preload.js');
 const APP_MENU_PRELOAD = path.join(__dirname, 'app-menu-preload.js');
 const MEMORY_PRELOAD = path.join(__dirname, 'memory-preload.js');
+const SETTINGS_PRELOAD = path.join(__dirname, 'settings-preload.js');
 const BOOKMARKS_FILE = path.join(app.getPath('userData'), 'bookmarks.json');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const HISTORY_DB_FILE = path.join(app.getPath('userData'), 'history.sqlite');
@@ -119,8 +120,19 @@ const historyPanel = createOverlayPanel({
 });
 
 // Abrir um painel fecha os outros: só um fica aberto por vez.
-function openPanelExclusive(name) {
+// `from` é o painel que abriu este (as Configurações), pra ele mostrar um botão
+// de voltar; abrir pelo botão da barra, atalho ou menu não passa `from`.
+const panelOrigins = {};
+function openPanelExclusive(name, from = null) {
   Object.entries(PANELS).forEach(([other, panel]) => { if (other !== name) panel.close(); });
+  // Pedir um painel que já está aberto (ex.: Ctrl+H com o histórico à vista) só
+  // o foca, sem apagar o botão de voltar dele.
+  if (from !== null || !PANELS[name].isOpen()) {
+    panelOrigins[name] = from;
+    // Um painel já carregado recebe a origem por aqui; o primeiro a abrir ainda
+    // não tem página, e a pede sozinha ao carregar (panel:getOrigin).
+    PANELS[name].getView()?.webContents.send('panel:origin', from);
+  }
   PANELS[name].open();
 }
 
@@ -141,6 +153,23 @@ const downloadsPanel = createOverlayPanel({
 
 function openDownloadsPanel() {
   openPanelExclusive('downloads');
+}
+
+// Configurações (issue #17), aberto pelo botão no rodapé da barra lateral.
+const settingsPanel = createOverlayPanel({
+  getWindow: () => mainWindow,
+  getUiHeight: () => UI_HEIGHT,
+  getLeftInset: () => SIDEBAR_WIDTH,
+  onOpenChange: () => sendPanelsState(),
+  preload: SETTINGS_PRELOAD,
+  page: 'settings.html',
+  defaultSize: (content, uiHeight) => ({ width: 520, height: Math.min(560, Math.max(200, content.height - uiHeight - 32)) }),
+});
+
+// Manda o tema ao painel de configurações (aberto ou não), que o mostra.
+function sendThemeState() {
+  const view = settingsPanel.getView();
+  if (view && !view.webContents.isDestroyed()) view.webContents.send('theme:update', themeManager.getState());
 }
 
 // Gerenciador de favoritos (issue #9, Ctrl+B) como painel overlay preso à
@@ -180,7 +209,7 @@ function openMemoryPanel() {
   openPanelExclusive('memory');
 }
 
-const PANELS = { bookmarks: bookmarksPanel, history: historyPanel, memory: memoryPanel, downloads: downloadsPanel };
+const PANELS = { bookmarks: bookmarksPanel, history: historyPanel, memory: memoryPanel, downloads: downloadsPanel, settings: settingsPanel };
 
 // Avisa a janela principal quais painéis estão abertos, pra barra lateral
 // marcar o botão certo (também quando o painel abre por atalho ou pelo menu).
@@ -840,6 +869,21 @@ ipcMain.handle('panels:toggle', (_e, name) => {
   if (PANELS[name].isOpen()) PANELS[name].close();
   else openPanelExclusive(name);
 });
+// Painéis que as configurações sabem abrir (as demais chaves de PANELS ficam de fora).
+const SETTINGS_LINKS = ['history', 'downloads', 'memory'];
+ipcMain.handle('settings:openPanel', (_e, name) => {
+  if (SETTINGS_LINKS.includes(name)) openPanelExclusive(name, 'settings');
+});
+ipcMain.handle('theme:get', () => themeManager.getState());
+ipcMain.handle('theme:setMode', (_e, mode) => {
+  themeManager.setMode(mode); // recusa modos desconhecidos
+  sendThemeState();
+});
+ipcMain.handle('panel:getOrigin', (_e, name) => (Object.hasOwn(PANELS, name) ? panelOrigins[name] ?? null : null));
+ipcMain.handle('panel:back', (_e, name) => {
+  const from = Object.hasOwn(PANELS, name) ? panelOrigins[name] : null;
+  if (from && Object.hasOwn(PANELS, from)) openPanelExclusive(from);
+});
 ipcMain.handle('panel:close', (_e, name) => PANELS[name]?.close());
 ipcMain.handle('panel:dragStart', (_e, name) => PANELS[name]?.startDrag());
 ipcMain.handle('panel:resizeStart', (_e, name, edge) => PANELS[name]?.startResize(edge));
@@ -1021,7 +1065,10 @@ app.whenReady().then(() => {
   app.on('web-contents-created', (_e, wc) => {
     wc.on('dom-ready', () => themeManager.applyTo(wc));
   });
-  nativeTheme.on('updated', () => themeManager.applyAll());
+  nativeTheme.on('updated', () => {
+    themeManager.applyAll();
+    sendThemeState();
+  });
   loadBookmarks();
   historyStore = openHistoryStore(HISTORY_DB_FILE);
   try {

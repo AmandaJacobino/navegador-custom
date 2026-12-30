@@ -80,8 +80,15 @@ function createThemeManager({ settings, nativeTheme, getAllWebContents, appDir }
     return resolveTheme(state.mode, nativeTheme.shouldUseDarkColors);
   }
 
+  // `theme` é o que está aplicado agora; `system` é o que o sistema pede, que a
+  // tela de configurações mostra na opção "Sistema" mesmo com o tema fixado.
   function getState() {
-    return { mode: state.mode, accent: state.accent, theme: effectiveTheme() };
+    return {
+      mode: state.mode,
+      accent: state.accent,
+      theme: effectiveTheme(),
+      system: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+    };
   }
 
   function getWindowBackground() {

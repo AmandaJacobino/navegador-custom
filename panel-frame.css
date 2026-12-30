@@ -64,7 +64,19 @@ body {
   font: 600 17px/1.2 var(--font-title);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  margin: 0;
+  /* A margem automática à direita empurra o X pro canto, com ou sem o botão de voltar. */
+  margin: 0 auto 0 0;
+}
+/* Painel aberto a partir das Configurações: o botão de voltar ocupa o lugar do
+   título, que fica só pro leitor de tela (continua sendo o título da página). */
+#panel-header.has-back h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* Barra de destaque ao lado do título. */
 #panel-header h1::before {
@@ -94,3 +106,28 @@ body {
 #panel-close:hover { background: var(--color-surface-2); color: var(--color-ink); }
 #panel-close:active { background: var(--color-line); }
 #panel-close:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+/* "‹ Configurações": aparece à esquerda do título nos painéis abertos a
+   partir das Configurações (criado em panel-frame.js). */
+#panel-back {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  height: 28px;
+  margin-inline-end: 12px;
+  padding: 0 10px 0 6px;
+  background: none;
+  border: none;
+  border-radius: calc(var(--radius) - 2px);
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+#panel-back[hidden] { display: none; }
+#panel-back:hover { background: var(--color-surface-2); color: var(--color-ink); }
+#panel-back:active { background: var(--color-line); }
+#panel-back:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { #panel-back { transition: none; } }
