@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Downloads recentes</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="downloads-list.css">
+<style>
+  * { box-sizing: border-box; }
+  html { margin: 0; background: var(--color-panel); color: var(--color-ink); font-family: var(--font-body); font-size: 12.5px; user-select: none; overflow: hidden; }
+  body { margin: 0; padding: 6px; border: 1px solid var(--color-line); }
+  #list { max-height: 320px; overflow-y: auto; }
+  #empty { padding: 16px; }
+  #show-all { width: 100%; margin-top: 4px; padding: 8px; border: 0; border-top: 1px solid var(--color-line); background: transparent; color: var(--color-accent); font: inherit; cursor: pointer; }
+  #show-all:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+</style>
+</head>
+<body data-limit="5">
+  <ul id="list"></ul>
+  <div id="empty" hidden>Nenhum download ainda.</div>
+  <button type="button" id="show-all">Ver todos os downloads</button>
+  <script src="downloads-renderer.js"></script>
+  <script src="downloads-popup-renderer.js"></script>
+</body>
+</html>

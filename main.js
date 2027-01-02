@@ -10,6 +10,7 @@ const os = require('os');
 
 const HISTORY_PRELOAD = path.join(__dirname, 'history-preload.js');
 const DOWNLOADS_PRELOAD = path.join(__dirname, 'downloads-preload.js');
+const DOWNLOADS_POPUP_PRELOAD = path.join(__dirname, 'downloads-popup-preload.js');
 const PRINT_PRELOAD = path.join(__dirname, 'print-preload.js');
 const BOOKMARKS_PRELOAD = path.join(__dirname, 'bookmarks-preload.js');
 const BOOKMARK_MENU_PRELOAD = path.join(__dirname, 'bookmark-menu-preload.js');
@@ -48,7 +49,9 @@ let nextTabId = 1;
 let historyStore = null; // histórico de navegação em SQLite, aberto em whenReady
 let settings = null; // preferências do usuário (settings.json), aberto em whenReady
 let themeManager = null; // tema (modo e cor de destaque) aplicado às páginas da interface
-let downloads = []; // { filename, path, url, state, startedAt }
+let downloads = []; // { id, filename, path, url, state, startedAt, received, total, paused }
+let nextDownloadId = 1;
+const downloadItems = new Map(); // id -> DownloadItem, só enquanto não termina
 let bookmarks = []; // { id, url, title, createdAt }, persistido em BOOKMARKS_FILE
 let nextBookmarkId = 1;
 // Espaço extra reservado no topo quando um painel (busca/downloads) está
@@ -60,11 +63,34 @@ function getActiveTab() {
   return tabs.find((t) => t.id === activeTabId);
 }
 
+// Resumo dos downloads em andamento pro botão da barra de navegação: quantos,
+// e o progresso somado. Sem tamanho total conhecido, o progresso é indeterminado.
+function getDownloadsSummary() {
+  const running = downloads.filter((d) => d.state === 'progressing');
+  const known = running.every((d) => d.total > 0);
+  return {
+    active: running.length,
+    received: running.reduce((sum, d) => sum + d.received, 0),
+    total: known ? running.reduce((sum, d) => sum + d.total, 0) : 0,
+  };
+}
+
+// done: { state, filename } quando um download acabou de terminar.
+let lastSummaryAt = 0;
+function sendDownloadsSummary(done = null, { force = true } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  // O progresso chega várias vezes por segundo: a cada ~150ms basta.
+  if (!force && Date.now() - lastSummaryAt < 150) return;
+  lastSummaryAt = Date.now();
+  mainWindow.webContents.send('downloads:summary', { ...getDownloadsSummary(), done });
+}
+
 // Manda a lista ao painel de downloads mesmo fechado, pra ele reabrir já em dia.
 function sendDownloadsUpdate() {
-  const view = downloadsPanel.getView();
-  if (view && !view.webContents.isDestroyed()) {
-    view.webContents.send('downloads:update', downloads);
+  for (const view of [downloadsPanel.getView(), downloadsPopupView]) {
+    if (view && !view.webContents.isDestroyed()) {
+      view.webContents.send('downloads:update', downloads);
+    }
   }
 }
 
@@ -313,6 +339,7 @@ function openAppMenu(anchorRect) {
   if (Date.now() - appMenuClosedAt < 250) return;
   if (!mainWindow) return;
   closeBookmarkMenu();
+  closeDownloadsPopup();
   const view = ensureAppMenuView();
   mainWindow.contentView.addChildView(view);
   appMenuOpen = true;
@@ -337,6 +364,58 @@ function closeAppMenu() {
   appMenuClosedAt = Date.now();
   mainWindow.contentView.removeChildView(appMenuView);
   mainWindow.webContents.send('app-menu:state', false);
+}
+
+// Janelinha de downloads sob o botão da barra, como nos outros navegadores.
+const DOWNLOADS_POPUP_WIDTH = 340;
+let downloadsPopupView = null;
+let downloadsPopupAnchor = null; // null quando fechada
+let downloadsPopupClosedAt = 0;
+
+function placeDownloadsPopup(height) {
+  if (!downloadsPopupAnchor) return;
+  const contentBounds = mainWindow.getContentBounds();
+  const left = Math.min(downloadsPopupAnchor.right - DOWNLOADS_POPUP_WIDTH, contentBounds.width - DOWNLOADS_POPUP_WIDTH - 10);
+  downloadsPopupView.setBounds({
+    x: Math.max(0, Math.round(left)),
+    y: Math.round(downloadsPopupAnchor.bottom + 4),
+    width: DOWNLOADS_POPUP_WIDTH,
+    height: Math.ceil(height),
+  });
+}
+
+function openDownloadsPopup(anchorRect) {
+  if (downloadsPopupAnchor) { closeDownloadsPopup(); return; }
+  // O blur do clique que fecha chega antes deste clique e reabriria.
+  if (Date.now() - downloadsPopupClosedAt < 250) return;
+  if (!mainWindow) return;
+  closeBookmarkMenu();
+  closeAppMenu();
+  if (!downloadsPopupView) {
+    downloadsPopupView = new WebContentsView({
+      webPreferences: { preload: DOWNLOADS_POPUP_PRELOAD, contextIsolation: true, sandbox: true },
+    });
+    downloadsPopupView.webContents.loadFile('downloads-popup.html');
+    downloadsPopupView.webContents.on('blur', closeDownloadsPopup);
+    downloadsPopupView.webContents.on('before-input-event', (_e, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') closeDownloadsPopup();
+    });
+  }
+  downloadsPopupAnchor = anchorRect;
+  mainWindow.contentView.addChildView(downloadsPopupView);
+  placeDownloadsPopup(10);
+  const measure = () => downloadsPopupView.webContents.executeJavaScript('document.body.offsetHeight').then(placeDownloadsPopup);
+  if (downloadsPopupView.webContents.isLoading()) downloadsPopupView.webContents.once('did-finish-load', measure);
+  else measure();
+  sendDownloadsUpdate();
+  downloadsPopupView.webContents.focus();
+}
+
+function closeDownloadsPopup() {
+  if (!downloadsPopupAnchor || !mainWindow) return;
+  downloadsPopupAnchor = null;
+  downloadsPopupClosedAt = Date.now();
+  mainWindow.contentView.removeChildView(downloadsPopupView);
 }
 
 // bookmarks é uma lista plana de itens: cada um é um favorito
@@ -583,6 +662,13 @@ function loadTabView(tab) {
   view.webContents.on('audio-state-changed', () => {
     sendTabsUpdate();
   });
+  // O Electron não traz menu de botão direito: só imagens têm um, por enquanto.
+  view.webContents.on('context-menu', (_e, params) => {
+    if (params.mediaType !== 'image' || !params.srcURL) return;
+    Menu.buildFromTemplate([
+      { label: 'Salvar imagem', click: () => view.webContents.downloadURL(params.srcURL) },
+    ]).popup({ window: mainWindow });
+  });
 
   view.webContents.loadURL(tab.url);
 }
@@ -617,13 +703,42 @@ function trackDownloads(ses) {
       url: item.getURL(),
       state: 'progressing',
       startedAt: Date.now(),
+      received: 0,
+      total: item.getTotalBytes(),
+      id: nextDownloadId++,
+      paused: false,
     };
+    downloadItems.set(entry.id, item);
     downloads.unshift(entry);
+    let lastListAt = 0;
     sendDownloadsUpdate();
+    sendDownloadsSummary();
+    item.on('updated', (_e2, state) => {
+      entry.received = item.getReceivedBytes();
+      entry.total = item.getTotalBytes();
+      // Uma queda de rede deixa o download "interrompido" sem ele terminar: o
+      // botão da barra precisa mostrar a falha, não ficar como se baixasse.
+      if (state === 'interrupted' && entry.state === 'progressing') {
+        entry.state = 'interrupted';
+        sendDownloadsUpdate();
+        sendDownloadsSummary({ state: 'interrupted', filename: entry.filename });
+        return;
+      }
+      if (state === 'progressing' && entry.state === 'interrupted') entry.state = 'progressing'; // retomou
+      sendDownloadsSummary(null, { force: false });
+      if (Date.now() - lastListAt >= 150) {
+        lastListAt = Date.now();
+        sendDownloadsUpdate();
+      }
+    });
     item.once('done', (_e2, state) => {
+      const reported = entry.state === 'interrupted'; // a falha já foi avisada
       entry.state = state;
+      entry.paused = false;
+      downloadItems.delete(entry.id);
       entry.path = item.getSavePath() || entry.path;
       sendDownloadsUpdate();
+      sendDownloadsSummary(reported ? null : { state, filename: entry.filename });
     });
   });
 }
@@ -647,6 +762,7 @@ function activateTab(id) {
   tab.hiddenAt = null;
   if (!tab.view) loadTabView(tab);
   closeBookmarkMenu(); // o dropdown pertence à aba anterior
+  closeDownloadsPopup();
   closeAppMenu();
   showTabView(tab.view);
   layoutActiveView();
@@ -729,7 +845,7 @@ function handleShortcut(input) {
         .then(({ canceled, filePath }) => {
           if (canceled || !filePath) return;
           return tab.view.webContents.savePage(filePath, 'HTMLComplete').then(() => {
-            downloads.unshift({ filename: path.basename(filePath), path: filePath, url: tab.url, state: 'completed', startedAt: Date.now() });
+            downloads.unshift({ id: nextDownloadId++, filename: path.basename(filePath), path: filePath, url: tab.url, state: 'completed', startedAt: Date.now() });
             sendDownloadsUpdate();
             openDownloadsPanel();
           });
@@ -778,6 +894,7 @@ function createMainWindow() {
   mainWindow.on('resize', layoutActiveView);
   mainWindow.on('resize', closeBookmarkMenu);
   mainWindow.on('resize', closeAppMenu);
+  mainWindow.on('resize', closeDownloadsPopup);
   mainWindow.on('resize', () => {
     bookmarksPanel.layout();
     historyPanel.layout();
@@ -853,6 +970,20 @@ ipcMain.handle('history:clear', () => {
   historyStore.clear();
 });
 ipcMain.handle('downloads:get', () => downloads);
+ipcMain.handle('downloads:getSummary', () => getDownloadsSummary());
+ipcMain.handle('downloads:control', (_e, id, action) => {
+  const item = downloadItems.get(id);
+  const entry = downloads.find((d) => d.id === id);
+  if (!item || !entry) return;
+  if (action === 'cancel') {
+    item.cancel(); // o evento 'done' atualiza a lista
+    return;
+  }
+  if (action === 'pause') item.pause();
+  else if (action === 'resume' && (item.isPaused() || item.canResume())) item.resume();
+  entry.paused = item.isPaused();
+  sendDownloadsUpdate();
+});
 ipcMain.handle('downloads:showInFolder', (_e, filePath) => shell.showItemInFolder(filePath));
 
 ipcMain.handle('bookmarks:toggleCurrent', () => {
@@ -892,6 +1023,12 @@ ipcMain.handle('bookmarks:openMenu', (_e, anchorRect) => openBookmarkMenu(anchor
 ipcMain.handle('bookmarks:closeMenu', () => closeBookmarkMenu());
 ipcMain.handle('appMenu:open', (_e, anchorRect) => openAppMenu(anchorRect));
 ipcMain.handle('appMenu:close', () => closeAppMenu());
+ipcMain.handle('downloadsPopup:open', (_e, anchorRect) => openDownloadsPopup(anchorRect));
+ipcMain.handle('downloadsPopup:resize', (_e, height) => placeDownloadsPopup(height));
+ipcMain.handle('downloadsPopup:showAll', () => {
+  closeDownloadsPopup();
+  openDownloadsPanel();
+});
 ipcMain.handle('appMenu:openMemory', () => openMemoryPanel());
 
 const MEMORY_CATEGORIES = [
@@ -986,7 +1123,7 @@ ipcMain.handle('print:submit', async (_e, outputPath) => {
   try {
     const data = await tab.view.webContents.printToPDF({});
     fs.writeFileSync(outputPath, data);
-    downloads.unshift({ filename: path.basename(outputPath), path: outputPath, url: tab.url, state: 'completed', startedAt: Date.now() });
+    downloads.unshift({ id: nextDownloadId++, filename: path.basename(outputPath), path: outputPath, url: tab.url, state: 'completed', startedAt: Date.now() });
     sendDownloadsUpdate();
     printWindow?.close();
     openDownloadsPanel();
