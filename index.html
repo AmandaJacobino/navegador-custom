@@ -204,6 +204,42 @@
     border-bottom: 1px solid var(--color-line);
   }
 
+  /* Download: anel de progresso em volta do ícone enquanto algo baixa. O anel é um
+     conic-gradient vazado por uma máscara; o valor (0 a 100) vem do JS em --dl-value,
+     registrado com @property pra interpolar suave. Sem tamanho conhecido, o anel é
+     um arco que gira. Ao terminar o ícone vira um check por instantes. */
+  @property --dl-value { syntax: '<number>'; inherits: false; initial-value: 0; }
+  #btn-downloads { position: relative; }
+  #btn-downloads[aria-pressed="true"] { background: var(--color-surface-2); color: var(--color-ink); }
+  #btn-downloads .icon[hidden] { display: none; }
+  #btn-downloads .dl-ring {
+    --dl-value: 0;
+    --dl-color: var(--color-accent);
+    position: absolute;
+    inset: 2px;
+    display: none;
+    border-radius: 50%;
+    pointer-events: none;
+    background: conic-gradient(var(--dl-color) calc(var(--dl-value) * 1%), var(--color-line) 0);
+    /* closest-side: o raio vai até a borda do círculo (o padrão iria até o canto). */
+    mask-image: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  }
+  #btn-downloads[data-state="active"] { color: var(--color-ink); }
+  #btn-downloads[data-state="active"] .dl-ring { display: block; }
+  #btn-downloads[data-state="active"] .dl-ring.indeterminate { --dl-value: 28; }
+  #btn-downloads[data-state="done"] { color: var(--color-accent); }
+  #btn-downloads[data-state="failed"] { color: var(--color-danger); }
+  @media (prefers-reduced-motion: no-preference) {
+    #btn-downloads .dl-ring { transition: --dl-value 300ms ease-out; }
+    #btn-downloads .dl-ring.indeterminate { animation: dl-spin 900ms linear infinite; }
+    #btn-downloads[data-state="done"] .icon:not([hidden]) { animation: dl-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+    @keyframes dl-spin { to { rotate: 360deg; } }
+    @keyframes dl-pop { from { scale: 0.6; opacity: 0; } to { scale: 1; opacity: 1; } }
+  }
+  @media (forced-colors: active) {
+    #btn-downloads .dl-ring { forced-color-adjust: none; --dl-color: Highlight; background: conic-gradient(Highlight calc(var(--dl-value) * 1%), GrayText 0); }
+  }
+
   #btn-bookmark[aria-pressed="true"] { color: var(--color-accent); }
   #btn-bookmark[aria-pressed="true"] .icon { fill: currentColor; }
   #btn-menu[aria-expanded="true"] { background: var(--color-surface-2); color: var(--color-ink); }
@@ -299,7 +335,6 @@
       <div id="rail-mark" aria-hidden="true"></div>
       <button type="button" class="rail-btn" data-panel="bookmarks" title="Favoritos (Ctrl+B)" aria-label="Favoritos" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
       <button type="button" class="rail-btn" data-panel="history" title="Histórico (Ctrl+H)" aria-label="Histórico" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
-      <button type="button" class="rail-btn" data-panel="downloads" title="Downloads (Ctrl+D)" aria-label="Downloads" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
       <button type="button" class="rail-btn" data-panel="memory" title="Consumo de memória" aria-label="Consumo de memória" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l2-6 4 11 2-5h6"/></svg></button>
       <div id="rail-spacer" aria-hidden="true"></div>
       <button type="button" class="rail-btn" id="theme-toggle" title="Mudar tema" aria-label="Mudar tema">
@@ -310,6 +345,7 @@
     </div>
 
     <span id="theme-live" class="sr-only" aria-live="polite"></span>
+    <span id="downloads-live" class="sr-only" aria-live="polite"></span>
 
     <div id="main-col">
       <div id="tabbar">
@@ -322,6 +358,12 @@
         <button id="btn-forward" class="icon-btn" title="Avançar" aria-label="Avançar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button id="btn-reload" class="icon-btn" title="Recarregar" aria-label="Recarregar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></button>
         <input id="address" type="text" placeholder="Buscar ou digitar um endereço" />
+        <button id="btn-downloads" class="icon-btn" title="Downloads (Ctrl+D)" aria-label="Downloads" aria-pressed="false" data-state="idle">
+          <span class="dl-ring" aria-hidden="true"></span>
+          <svg class="icon" data-icon="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+          <svg class="icon" data-icon="check" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <svg class="icon" data-icon="error" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>
+        </button>
         <button id="btn-bookmark" class="icon-btn" title="Favoritos" aria-label="Favoritos" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
         <button id="btn-menu" class="icon-btn" title="Menu" aria-label="Menu" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>

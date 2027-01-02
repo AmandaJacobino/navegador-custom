@@ -1,0 +1,73 @@
+#list {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#list li { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+#list .control {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  order: 2;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+#list .control[hidden] { display: none; }
+#list .control:hover { background: var(--color-surface-2); }
+#list .control:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+#list .entry {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+#list .entry:hover { background: var(--color-surface-2); }
+#list .entry:active { background: var(--color-line); }
+#list .entry:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+#list .entry-filename {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#list .entry-state {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: 11.5px;
+}
+#list .entry-state[data-state="completed"] { background: var(--color-accent-soft); color: var(--color-accent); }
+#list .entry-state[data-state="interrupted"] { color: var(--color-danger); }
+#list li { flex-wrap: wrap; }
+#list progress { flex-basis: 100%; height: 4px; margin: 0 12px 4px; appearance: none; border: 0; }
+#list progress[hidden] { display: none; }
+#list progress::-webkit-progress-bar { background: var(--color-line); border-radius: 999px; }
+#list progress::-webkit-progress-value { background: var(--color-accent); border-radius: 999px; }
+#list .control svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Nome na primeira linha, progresso na segunda, botões por último. */
+#list .entry { flex-basis: 100%; }
+#list progress { order: 1; }

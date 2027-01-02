@@ -241,9 +241,63 @@ const panelButtons = railButtons.filter((btn) => btn.dataset.panel);
 panelButtons.forEach((btn) => {
   btn.addEventListener('click', () => window.browserAPI.togglePanel(btn.dataset.panel));
 });
+const downloadsBtn = document.getElementById('btn-downloads');
 window.browserAPI.onPanelsState((state) => {
   panelButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(!!state[btn.dataset.panel])));
+  downloadsBtn.setAttribute('aria-pressed', String(!!state.downloads));
 });
+downloadsBtn.addEventListener('click', () => {
+  const { top, bottom, right } = downloadsBtn.getBoundingClientRect();
+  window.browserAPI.openDownloadsPopup({ top, bottom, right });
+});
+
+// Botão de downloads na barra de navegação: anel de progresso enquanto algo
+// baixa, um check (ou erro) por instantes ao terminar, depois volta ao normal.
+// O nome acessível e a dica dizem o estado em texto; só o fim de um download é
+// anunciado por leitor de tela, nunca cada avanço do progresso.
+const dlRing = downloadsBtn.querySelector('.dl-ring');
+const dlIcons = Array.from(downloadsBtn.querySelectorAll('.icon'));
+const dlLive = document.getElementById('downloads-live');
+const DL_RESULT_MS = 2200;
+let dlActive = 0;
+let dlResult = null; // 'done' | 'failed' enquanto o resultado está à vista
+let dlResultTimer = null;
+function renderDownloadsButton(summary) {
+  const percent = summary.total > 0 ? Math.min(100, Math.round((summary.received / summary.total) * 100)) : null;
+  const state = dlActive > 0 ? 'active' : (dlResult ?? 'idle');
+  downloadsBtn.dataset.state = state;
+  const iconName = state === 'done' ? 'check' : state === 'failed' ? 'error' : 'arrow';
+  dlIcons.forEach((icon) => icon.toggleAttribute('hidden', icon.dataset.icon !== iconName));
+  dlRing.classList.toggle('indeterminate', state === 'active' && percent === null);
+  if (percent !== null) dlRing.style.setProperty('--dl-value', String(percent));
+  else dlRing.style.removeProperty('--dl-value'); // o arco do indeterminado vem do CSS
+  let text = 'Downloads';
+  if (state === 'active') {
+    const what = dlActive === 1 ? '1 arquivo' : `${dlActive} arquivos`;
+    text = `Downloads: baixando ${what}${percent !== null ? `, ${percent}%` : ''}`;
+  } else if (state === 'done') text = 'Downloads: concluído';
+  else if (state === 'failed') text = 'Downloads: falhou';
+  downloadsBtn.setAttribute('aria-label', text);
+  downloadsBtn.title = `${text} (Ctrl+D)`;
+}
+let lastDlSummary = { active: 0, received: 0, total: 0 };
+function onDownloadsSummary(summary) {
+  lastDlSummary = summary;
+  dlActive = summary.active;
+  if (summary.done) {
+    const { state, filename } = summary.done;
+    if (state === 'completed' || state === 'interrupted') {
+      dlResult = state === 'completed' ? 'done' : 'failed';
+      clearTimeout(dlResultTimer);
+      dlResultTimer = setTimeout(() => { dlResult = null; renderDownloadsButton(lastDlSummary); }, DL_RESULT_MS);
+      dlLive.textContent = state === 'completed' ? `Download concluído: ${filename}` : `Falha no download: ${filename}`;
+    }
+  }
+  if (dlActive > 0) { dlResult = null; clearTimeout(dlResultTimer); }
+  renderDownloadsButton(summary);
+}
+window.browserAPI.onDownloadsSummary(onDownloadsSummary);
+window.browserAPI.getDownloadsSummary().then(onDownloadsSummary);
 
 // Botão do tema, no pé da barra: alterna entre claro e escuro. O ícone mostra o
 // tema em uso (sol = claro, lua = escuro) e o clique fixa o outro. Enquanto nada

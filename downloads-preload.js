@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('downloadsAPI', {
   getDownloads: () => ipcRenderer.invoke('downloads:get'),
   openInFolder: (path) => ipcRenderer.invoke('downloads:showInFolder', path),
+  control: (id, action) => ipcRenderer.invoke('downloads:control', id, action),
   onUpdate: (callback) =>
     ipcRenderer.on('downloads:update', (_e, items) => callback(items)),
 });
